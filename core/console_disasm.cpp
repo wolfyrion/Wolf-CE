@@ -19,6 +19,8 @@ std::optional<CapstoneCpu> capstoneCpu(const ConsoleRam& ram, bool thumb) {
     const std::string& c = ram.console;
     if (c == "Nintendo 64") return CapstoneCpu{CS_ARCH_MIPS, cs_mode(CS_MODE_MIPS64 | CS_MODE_BIG_ENDIAN), "MIPS (big-endian)"};
     if (c == "PlayStation" || c == "PSP") return CapstoneCpu{CS_ARCH_MIPS, cs_mode(CS_MODE_MIPS32 | CS_MODE_LITTLE_ENDIAN), "MIPS"};
+    // The Emotion Engine is a 64-bit MIPS: its 64-bit instructions (daddu and others) are everywhere in games.
+    if (c == "PlayStation 2") return CapstoneCpu{CS_ARCH_MIPS, cs_mode(CS_MODE_MIPS64 | CS_MODE_LITTLE_ENDIAN), "MIPS (64-bit)"};
     if (c == "Game Boy Advance" || c == "Nintendo DS")
         return thumb ? CapstoneCpu{CS_ARCH_ARM, cs_mode(CS_MODE_THUMB), "Thumb"} : CapstoneCpu{CS_ARCH_ARM, cs_mode(CS_MODE_ARM), "ARM"};
     if (c == "DOS PC") return CapstoneCpu{CS_ARCH_X86, cs_mode(CS_MODE_16), "x86 (16-bit)"};
@@ -42,6 +44,7 @@ std::optional<KeystoneCpu> keystoneCpu(const ConsoleRam& ram, bool thumb) {
     // Keystone has no 64-bit big-endian MIPS mode: the N64's 32-bit instructions.
     if (c == "Nintendo 64") return KeystoneCpu{KS_ARCH_MIPS, KS_MODE_MIPS32 | KS_MODE_BIG_ENDIAN};
     if (c == "PlayStation" || c == "PSP") return KeystoneCpu{KS_ARCH_MIPS, KS_MODE_MIPS32 | KS_MODE_LITTLE_ENDIAN};
+    if (c == "PlayStation 2") return KeystoneCpu{KS_ARCH_MIPS, KS_MODE_MIPS64 | KS_MODE_LITTLE_ENDIAN};
     if (c == "Game Boy Advance" || c == "Nintendo DS") return KeystoneCpu{KS_ARCH_ARM, thumb ? KS_MODE_THUMB : KS_MODE_ARM};
     if (c == "DOS PC") return KeystoneCpu{KS_ARCH_X86, KS_MODE_16};
     return std::nullopt;

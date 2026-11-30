@@ -246,6 +246,24 @@ def psp():
     return bytes(elf)
 
 
+def playstation2():
+    """PlayStation 2, a plain MIPS ELF at 0x00100000: main RAM from 0, the marker at 0x00200000.
+    The Play! core runs it without a BIOS."""
+    base = 0x00100000
+    code = [0x3C080020, 0x3C095A5A, 0x35291234, 0xAD090000,       # t0 = 0x00200000; store marker
+            0x8D0A0004, 0x254A0001, 0xAD0A0004,                   # loop: count at +4
+            0x8D0B0000, 0xAD0B0008,                               # copy +0 to +8
+            0x08000000 | (((base + 16) >> 2) & 0x3FFFFFF), 0x00000000]   # j loop; nop
+    text = b"".join(struct.pack("<I", w) for w in code)
+    text += bytes(64 - len(text))
+    offset = 0x100
+    elf = bytearray(b"\x7fELF" + bytes([1, 1, 1, 0]) + bytes(8))
+    elf += struct.pack("<HHIIIIIHHHHHH", 2, 8, 1, base, 52, 0, 0x20924001, 52, 32, 1, 40, 0, 0)
+    elf += struct.pack("<IIIIIIII", 1, offset, base, base, len(text), len(text), 7, 0x10)
+    elf += bytes(offset - len(elf)) + text
+    return bytes(elf)
+
+
 def dreamcast():
     """Dreamcast, a plain SH-4 ELF at 0x8C010000 (Flycast boots it with its own
     BIOS replacement): system RAM 0x0C100000, used through 0x8C100000."""
@@ -292,7 +310,7 @@ def dos():
 
 PROGRAMS = {"wolfce.sfc": snes, "wolfce.z64": n64, "wolfce.md": mega_drive, "wolfce.nes": nes,
             "wolfce.gba": gba, "wolfce.gb": game_boy, "wolfce.pce": pc_engine, "wolfce.nds": nintendo_ds,
-            "wolfce.elf": psp, "wolfce-dc.elf": dreamcast, "wolfce.com": dos, "wolfce.sms": master_system}
+            "wolfce.elf": psp, "wolfce-ps2.elf": playstation2, "wolfce-dc.elf": dreamcast, "wolfce.com": dos, "wolfce.sms": master_system}
 
 if __name__ == "__main__":
     folder = pathlib.Path(sys.argv[1])

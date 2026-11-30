@@ -119,10 +119,10 @@ copy of it off this PC.
   ARM64 job (`arm64-frontends`, a real ARM64 runner; the ARM64 syscall job runs
   locally in QEMU) and the Snap check (snapd needs systemd in the container).
   Start `build` by hand on GitHub to run them.
-- Pull requests: `build` is also triggered by a pull request, but every job
-  is skipped while the repository is private, so nothing runs on GitHub
-  and no Actions minutes are spent. Once the repository is public, each
-  pull request gets the whole `build` workflow on GitHub's runners.
+- Pull requests: in the public repository each pull request gets the whole
+  `build` workflow on GitHub's runners (a pull request from a fork gets a
+  read-only token and no secrets). In a private copy of the repository
+  every job is skipped on a pull request, so no Actions minutes are spent.
 - A step that only makes sense in one place says so: `if: ${{ env.ACT }}`
   runs only locally (act sets `ACT`), `if: ${{ !env.ACT }}` only on GitHub.
 

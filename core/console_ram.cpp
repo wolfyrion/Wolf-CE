@@ -192,6 +192,9 @@ uint64_t canonicalConsoleAddress(std::string_view console, uint64_t address) {
     if (console == "Nintendo 64" || console == "PlayStation") return (address & 0x1FFFFFFF) | 0x80000000;
     if (console == "Dreamcast") return address & 0x1FFFFFFF;
     if (console == "PSP") return address & 0x3FFFFFFF;
+    // The PlayStation 2's 32 MiB also answer at 0x20000000 (uncached) and
+    // 0x80000000 and 0xA0000000 (kernel); a raw code's address is the low part.
+    if (console == "PlayStation 2") return address & 0x01FFFFFF;
     return address;
 }
 
@@ -340,6 +343,7 @@ const std::vector<ConsoleLayout>& knownConsoleLayouts() {
         {"PC Engine", "RAM", 0x1F0000, 0x2000, 0, false},
         {"PlayStation", "main RAM", 0x80000000, 2u << 20, 0, false},
         {"PSP", "RAM", 0x08000000, 32u << 20, 0, false},
+        {"PlayStation 2", "main RAM", 0x00000000, 32u << 20, 0, false},
         {"Dreamcast", "system RAM", 0x0C000000, 16u << 20, 0, false},
         {"DOS PC", "conventional and upper memory", 0x0, 1u << 20, 0, false},
         {"Master System", "RAM (also Game Gear)", 0xC000, 0x2000, 0, false},
@@ -420,6 +424,9 @@ std::optional<LibretroCoreLayout> libretroCoreLayout(std::string_view moduleName
         {"melonds", {"Nintendo DS", 0x02000000, 0, false}},
         {"desmume", {"Nintendo DS", 0x02000000, 0, false}},
         {"ppsspp", {"PSP", 0x08000000, 0, false}},
+        // Play! runs a PlayStation 2 program without a BIOS and gives its main
+        // RAM from console address 0 (checked in the emulator container).
+        {"play", {"PlayStation 2", 0x00000000, 0, false}},
         {"mednafen_psx", {"PlayStation", 0x80000000, 0, false}},
         {"mednafen_psx_hw", {"PlayStation", 0x80000000, 0, false}},
         {"swanstation", {"PlayStation", 0x80000000, 0, false}},

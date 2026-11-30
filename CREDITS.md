@@ -5,9 +5,10 @@ Wolf CE stands on other people's work. Thank you to all of them.
 ## Where it came from
 
 - **cheat-engine-linux** by Taceddin Sancak and its contributors, an
-  MIT-licensed memory scanner for Linux. Wolf CE began as that project and
-  has been rewritten and extended since; its copyright line is in
-  [LICENSE](LICENSE).
+  MIT-licensed memory scanner for Linux, written from scratch in C++ and
+  Qt. It is a separate project and not Cheat Engine itself. Wolf CE began
+  as that project and has been rewritten and extended since; its copyright
+  line is in [LICENSE](LICENSE).
 - **Cheat Engine** by Eric "Dark Byte" Heijnen, the program that defined
   this kind of tool. Wolf CE reads its table files (`.CT`, `.CETRAINER`)
   and offers the Lua functions and Auto Assembler syntax its tables use, so

@@ -114,6 +114,7 @@ std::expected<void, std::string> LookChangeFinder::start() {
     // A game's look is in memory it has used: only resident pages, so huge
     // reservations (a sanitizer's shadow, a JIT's heap) do not use up the budget.
     baseline_ = std::make_unique<Snapshot>(Snapshot::captureResident(proc_, budget_));
+    cut_ = baseline_->truncated();
     if (baseline_->regionCount() == 0) {
         baseline_.reset();
         return std::unexpected("no writable memory could be read in this process");
@@ -253,10 +254,15 @@ std::vector<LookChange> LookChangeFinder::candidates(size_t limit) const {
 }
 
 std::string LookChangeFinder::nextStep() const {
-    if (!started()) return "Open the game's character screen, then click Start.";
+    // After a step that left nothing, started() is false too: say that
+    // nothing is left, not how to begin.
+    if (!started() && steps_ == 0) return "Open the game's character screen, then click Start.";
     if (baseline_)
         return "Wait a moment without touching anything and click Nothing Changed (it learns what moves on its own), "
                "then change one thing about the look in the game (another hair colour) and click Changed.";
+    if (places_.empty() && cut_)
+        return "Nothing is left. This game uses more memory than was compared (" + std::to_string(budget_ >> 20) +
+               " MiB of it), so the look may be in the part left out.";
     if (places_.empty()) return "Nothing is left. Start again, and change only the look between the steps.";
     if (places_.size() > 50)
         return "Change the same thing again and click Changed, or wait without changing anything and click Nothing "

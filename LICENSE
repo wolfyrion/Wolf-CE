@@ -20,14 +20,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Third-party components:
-
-- Lua 5.3 (third_party/lua/) is included under its own MIT license; see
-  third_party/lua/LICENSE. Copyright (C) 1994-2018 Lua.org, PUC-Rio.
-
-Wolf CE is an independent program that can open Cheat Engine tables. It is not
-affiliated with Cheat Engine and contains none of its source code. "Cheat
-Engine" is the property of its respective author.

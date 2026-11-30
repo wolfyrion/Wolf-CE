@@ -52,6 +52,9 @@ public:
     bool started() const { return baseline_ != nullptr || !places_.empty(); }
     size_t count() const { return places_.size(); }
     int steps() const { return steps_; }
+    /// The game uses more memory than the snapshot holds: the part past the
+    /// budget was not compared, and the look may be in it.
+    bool snapshotCut() const { return cut_; }
     /// The places, likeliest first (colours, then changed most often), with
     /// their values read now; at most `limit`.
     std::vector<LookChange> candidates(size_t limit = 100) const;
@@ -81,6 +84,7 @@ private:
     std::vector<Place> places_;
     std::vector<uintptr_t> noise_;   // sorted 8-byte words that changed on their own
     int steps_ = 0;
+    bool cut_ = false;
 };
 
 /// The places a change from `before` to `after` (the bytes at `base`) makes

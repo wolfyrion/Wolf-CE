@@ -37,6 +37,19 @@ CASES = [
     ("melonds", "wolfce.nds", 0x02200000, "Nintendo DS"),
     ("ppsspp", "wolfce.elf", 0x08900000, "PSP"),
     ("flycast", "wolfce-dc.elf", 0x0C100000, "Dreamcast"),
+    # Play! runs a PlayStation 2 program without a BIOS (PCSX2 needs one).
+    ("play", "wolfce-ps2.elf", 0x00200000, "PlayStation 2"),
+    # A second core for a console: the same program, another emulator's memory.
+    ("mesen-s", "wolfce.sfc", 0x7E0000, "SNES"),
+    ("parallel_n64", "wolfce.z64", 0x80100000, "Nintendo 64"),
+    ("picodrive", "wolfce.md", 0xFF0000, "Mega Drive"),
+    ("picodrive", "wolfce.sms", 0xC000, "Master System"),
+    ("blastem", "wolfce.md", 0xFF0000, "Mega Drive"),
+    ("mesen", "wolfce.nes", 0x0010, "NES"),
+    ("sameboy", "wolfce.gb", 0xC000, "Game Boy"),
+    ("mednafen_pce", "wolfce.pce", 0x1F0000, "PC Engine"),
+    ("mednafen_supergrafx", "wolfce.pce", 0x1F0000, "PC Engine"),
+    ("desmume", "wolfce.nds", 0x02200000, "Nintendo DS"),
     ("mupen64plus", "wolfce.z64", 0x80100000, "Nintendo 64"),   # standalone
     # Standalone emulators with no interface to ask: the RAM is placed by the
     # marker, found by a scan of the emulator as a user would find a value.
@@ -50,6 +63,7 @@ MARKER = 0x5A5A1234
 CODE = {
     "Nintendo 64": (0x80000400, "lui", "addiu $t0, $t0, 1"),
     "PSP": (0x08804000, "lui", "addiu $t0, $t0, 1"),
+    "PlayStation 2": (0x00100000, "lui", "addiu $t0, $t0, 1"),
     "Nintendo DS": (0x02004000, "mov", "mov r0, #1"),
     "Dreamcast": (0x0C010000, "mov.l", None),
     "DOS PC": (None, "mov", "inc ax"),
@@ -242,6 +256,18 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
             checks["cheat-condition"] = "not written" in held and back == 0 and read(spare, "u32") == 0x77
             code, _ = cheat(f"_L 0x8{low + 0x64:07X} 0x00030002+_L 0x00000010 0x00000001")
             checks["cheat-series"] = code == 0 and [read(spare + 4 + 2 * i, "u8") for i in range(3)] == [0x10, 0x11, 0x12]
+        elif console == "PlayStation 2":
+            # Raw codes as PCSX2 reads them: a 16-bit condition for the next code,
+            # 16-bit and 8-bit writes, and a .pnach line.
+            cli(tool, pid, "write", hex(spare), "0", "u32")
+            _, held = cheat(f"D{marker_at:07X} 00000000+2{spare:07X} 00000055")
+            back = read(spare, "u32")
+            cheat(f"D{marker_at:07X} 00001234+2{spare:07X} 00000077")
+            code, _ = cheat(f"1{spare + 4:07X} 0000ABCD+0{spare + 8:07X} 000000EF")
+            checks["cheat-condition"] = "not written" in held and back == 0 and read(spare, "u32") == 0x77
+            checks["cheat-writes"] = code == 0 and read(spare + 4, "u16") == 0xABCD and read(spare + 8, "u8") == 0xEF
+            code, _ = cheat(f"patch=1,EE,2{spare + 0xC:07X},extended,0000BEEF")
+            checks["cheat-pnach"] = code == 0 and read(spare + 0xC, "u32") == 0xBEEF
         elif console == "Dreamcast":
             # CodeBreaker: the address without its 0x8C; a 16-bit condition for the next code.
             low = marker_at & 0xFFFFFF

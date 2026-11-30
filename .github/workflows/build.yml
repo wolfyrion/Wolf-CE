@@ -2,10 +2,10 @@ name: build
 
 # CI runs on the developer's PC: tools/ci-local.sh runs these jobs with act in
 # containers (docs/LOCAL_CI.md). On GitHub the workflow runs when started by
-# hand (Actions > build > Run workflow) and, once the repository is public,
-# for every pull request: each job is skipped on a pull request while the
-# repository is private, so none spends Actions minutes there. A pull request
-# from a fork gets a read-only token and no secrets.
+# hand (Actions > build > Run workflow) and for every pull request to the
+# public repository; in a private copy each job is skipped on a pull request,
+# so none spends Actions minutes there. A pull request from a fork gets a
+# read-only token and no secrets.
 on:
   workflow_dispatch:
   pull_request:

@@ -68,6 +68,8 @@ signals:
     /// "Add the game's pointer to it": `expression` is "game.exe+3D5DF38",
     /// the place in the program that holds the object's address.
     void addPointerRequested(const QString& expression, const QString& label);
+    /// A pointer scan for an object the program does not point to directly.
+    void pointerScanRequested(quint64 address);
     /// A place found by findValue was chosen: `expression` is its path
     /// ("[game.exe+20B7728]+E8") or its address, `valueType` a ce::ValueType.
     void addValueRequested(const QString& expression, int valueType, const QString& label);

@@ -448,6 +448,11 @@ void CppClassBrowserWindow::showContextMenu(const QPoint& position) {
         if (const QString place = item->data(0, kStaticRole).toString(); !place.isEmpty())
             menu.addAction(tr("Add the game's pointer to it (%1)").arg(place), this,
                            [this, place, className] { emit addPointerRequested(place, tr("pointer to %1").arg(className)); });
+        else
+            // The program does not point to it directly (The Witcher 3 keeps
+            // its player behind other objects): a pointer scan looks for a
+            // path of several steps from the program to this object.
+            menu.addAction(tr("Find a path to it from the game's program..."), this, [this, address] { emit pointerScanRequested(address); });
         menu.addSeparator();
         menu.addAction(tr("Copy address"), this, [address] { QApplication::clipboard()->setText(hex(address)); });
     } else if (kind == "script-class") {

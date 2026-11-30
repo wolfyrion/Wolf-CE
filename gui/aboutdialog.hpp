@@ -4,6 +4,7 @@
 
 #include <QDialog>
 
+class QPushButton;
 class QTabWidget;
 
 namespace ce::gui {
@@ -18,6 +19,7 @@ public:
 
 private:
     QTabWidget* tabs_ = nullptr;
+    QPushButton* support_ = nullptr;
     QString credits_;
 };
 

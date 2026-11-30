@@ -3039,6 +3039,17 @@ void MainWindow::openCppClassBrowser() {
         auto address = parser.parse(expression.toStdString());
         addressListModel_->addEntry(address.value_or(0), static_cast<ce::ValueType>(valueType), label, expression);
     });
+    connect(w, &ce::gui::CppClassBrowserWindow::pointerScanRequested, this, [this](quint64 address) {
+        if (!process_) return;
+        auto* dlg = new PointerScanDialog(process_.get(), this);
+        trackTargetWindow(dlg);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        dlg->setTargetAddress(static_cast<uintptr_t>(address));
+        connect(dlg, &PointerScanDialog::addressSelected, this, [this](uintptr_t addr, const QString& expr) {
+            addressListModel_->addEntry(addr, ce::ValueType::Pointer, expr, expr);   // the path is the record's address
+        });
+        dlg->show();
+    });
     connect(w, &ce::gui::CppClassBrowserWindow::dissectRequested, this, [this](quint64 address) {
         if (!process_) return;
         auto* sd = new StructureDissector(process_.get(), static_cast<uintptr_t>(address), this);

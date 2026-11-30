@@ -3,6 +3,39 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.5: the PlayStation 2 on a running emulator, 21 cores, a pointer scan from an object (2026-12-01)
+
+- Emulators: the PlayStation 2 on the Play! RetroArch core. Wolf CE finds
+  its RAM by the console's addresses (the mirrors at `0x20000000` and
+  `0x80000000` fold to the same bytes), the disassembler and the assembler
+  work in the console's 64-bit MIPS, and raw codes and `.pnach` lines are
+  applied. Checked on the running core with a small test program, which
+  Play! starts without a BIOS.
+- Code that a program keeps executable but not readable is read now (the
+  Play! core's translated code is mapped that way): "find what writes"
+  showed `??` for such an instruction and break and trace found nothing.
+- Spot what changed with the look (Appearance Finder, `spot_look_change`):
+  it compares up to 1 GiB of the game's memory, and when a game uses more
+  and nothing is found it now says that part of the memory was left out.
+  After a step that left nothing it says so; it said how to begin.
+- The README, the credits and Help > About say plainly that
+  cheat-engine-linux, which Wolf CE began from, is a separate project and
+  not Cheat Engine itself.
+- Help > About: the link to Ko-fi is a button with a coffee cup. The
+  README shows Ko-fi's own button.
+- Emulators: nine more RetroArch cores are in the live check and pass it
+  (Mesen-S, ParaLLEl N64, PicoDrive for the Mega Drive and the Master
+  System, BlastEm, Mesen, SameBoy, Beetle PCE and SuperGrafx, DeSmuME):
+  the console's RAM found, read, written and frozen by console address,
+  cheat codes where the console has a format, and the agents' tools.
+  Twenty-one cores in all with the PlayStation 2 above.
+- C++ classes: an object the game's program does not point to directly
+  has "Find a path to it from the game's program..." in its menu, which
+  opens the pointer scan for it (The Witcher 3 keeps its player behind
+  other objects).
+- The user guide says how an update is trusted since 2.2.4 (the release
+  key's signature) and that the check needs no token.
+
 ## v2.2.4: signed releases, credits, C++ games and Cyberpunk on the running game (2026-11-30)
 
 - Cyberpunk 2077: where a class's fields sit in memory is now read from

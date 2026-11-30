@@ -2020,6 +2020,30 @@ void test_console_ram_layout() {
     check(read(0x7E0000, 4) == 0x5A5A1234 && read(0x7E0001, 2) == 0x5A12, "SNES any alignment");
     check(!ce::libretroCoreLayout("libc.so.6") && !ce::libretroCoreLayout("unknowncore_libretro.so"), "unknown cores");
     {
+        const auto ps2 = ce::libretroCoreLayout("/usr/lib/libretro/play_libretro.so");
+        check(ps2 && ps2->console == "PlayStation 2" && ps2->consoleBase == 0 && ce::canonicalConsoleAddress("PlayStation 2", 0x20200000) == 0x00200000 &&
+              ce::canonicalConsoleAddress("PlayStation 2", 0x80200000) == 0x00200000, "the Play! core is the PlayStation 2, its RAM from 0, mirrors folded");
+    }
+    {
+        // Play!'s JIT code is writable and executable but not readable
+        // ("-wxp"): it is read all the same, and a page with no access is not.
+        const long page = sysconf(_SC_PAGESIZE);
+        auto* code = static_cast<uint8_t*>(mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        auto* none = static_cast<uint8_t*>(mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        const uint8_t bytes[4] = {0x89, 0x48, 0x04, 0xC3};
+        std::memcpy(code + 0x110, bytes, sizeof(bytes));
+        mprotect(code, page, PROT_WRITE | PROT_EXEC);
+        mprotect(none, page, PROT_NONE);
+        ce::os::LinuxProcessHandle self(getpid());
+        uint8_t got[4] = {};
+        const auto read = self.read(reinterpret_cast<uintptr_t>(code) + 0x110, got, sizeof(got));
+        const auto refused = self.read(reinterpret_cast<uintptr_t>(none), got + 0, 1);
+        check(read && *read == sizeof(got) && std::memcmp(got, bytes, sizeof(bytes)) == 0 && !refused,
+              "code mapped without read permission is read, a page without access is not");
+        munmap(code, page);
+        munmap(none, page);
+    }
+    {
         // A core that runs two consoles says which by its RAM's size; the byte-wide consoles.
         const auto mega = ce::libretroCoreLayout("genesis_plus_gx_libretro.so", 0x10000), master = ce::libretroCoreLayout("genesis_plus_gx_libretro.so", 0x2000),
                    unsized = ce::libretroCoreLayout("picodrive_libretro.so"), gba = ce::libretroCoreLayout("mgba_libretro.so", 0x40000),
@@ -5127,8 +5151,22 @@ void test_look_changes() {
         close(commands[0]); close(acks[1]);
         auto step = [&](char c) { char r; return write(commands[1], &c, 1) == 1 && read(acks[0], &r, 1) == 1; };
         ce::os::LinuxProcessHandle game(child);
-        ce::LookChangeFinder finder(game);
-        const bool started = finder.start().has_value() && finder.started();
+        // Under a sanitizer this test's own memory, which the child shares,
+        // is past the default 1 GiB: a snapshot cut there says so, and the
+        // one used here holds all of it.
+        ce::LookChangeFinder small(game, 4096);
+        const bool smallStarted = small.start().has_value();
+        const bool smallCut = small.snapshotCut();
+        const auto smallChanged = small.changed();
+        const bool cutSaid = smallStarted && smallCut && smallChanged && *smallChanged == 0 &&
+                             small.nextStep().find("more memory than was compared") != std::string::npos;
+        if (!cutSaid)
+            printf("    small: started %d cut %d changed %s: %s\n", smallStarted, smallCut,
+                   smallChanged ? std::to_string(*smallChanged).c_str() : smallChanged.error().c_str(), small.nextStep().c_str());
+        ce::LookChangeFinder finder(game, uint64_t(8) << 30);
+        const auto startResult = finder.start();
+        const std::string startError = startResult ? "" : startResult.error();
+        const bool started = startResult.has_value() && finder.started();
         step('q');
         auto learned = finder.unchanged();
         step('c');
@@ -5147,8 +5185,14 @@ void test_look_changes() {
                 c.field.address < reinterpret_cast<uintptr_t>(&look.counter) + 8)
                 counter = true;
         }
-        ok = started && learned && first && *first > 0 && quiet && back && colour && hair && !counter &&
+        ok = cutSaid && !finder.snapshotCut() && started && learned && first && *first > 0 && quiet && back && colour && hair && !counter &&
              !list.empty() && list.front().field.shape != ce::LookShape::Scalar;
+        if (!ok) {
+            printf("    look at %p, cut said %d\n", static_cast<void*>(&look), cutSaid);
+        }
+        if (!ok)
+            printf("    started %d (%s) learned %s first %s\n", started, startError.c_str(),
+                   learned ? "yes" : learned.error().c_str(), first ? "yes" : first.error().c_str());
         if (!ok)
             printf("    first %zu quiet %zu back %zu colour %d hair %d counter %d (%zu left)\n", first ? *first : 0,
                    quiet ? *quiet : 0, back ? *back : 0, colour, hair, counter, finder.count());

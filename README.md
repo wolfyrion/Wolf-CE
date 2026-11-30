@@ -8,8 +8,9 @@ Proton, and it opens the Cheat Engine tables you already have.
 
 Wolf CE is an independent program for Linux. It is compatible with Cheat
 Engine's table files and script functions, and it is not affiliated with
-Cheat Engine and contains none of its code. It began from the MIT-licensed
-cheat-engine-linux project; see the [credits](CREDITS.md).
+Cheat Engine and contains none of its code. It began from
+cheat-engine-linux, a separate MIT-licensed project by Taceddin Sancak
+(not Cheat Engine itself); see the [credits](CREDITS.md).
 
 <img src="docs/screenshot.png" alt="Wolf CE with a game open" width="900">
 
@@ -56,7 +57,7 @@ only" means exactly that: it may still fail on a game.
 | C++ class names | Skyrim Special Edition running; 12 more games from their files | "Find a value" in a class's objects |
 | Cyberpunk 2077 | classes from its script file; the class records of the running game (the 149 fields of the player's class match) | live objects |
 | RE Engine | Street Fighter 6's type database, from its file | live objects |
-| Emulators | real emulators running small test programs (11 RetroArch cores, Dolphin) or at their start screen (DuckStation, PCSX2 and others) | commercial games |
+| Emulators | real emulators running small test programs (21 RetroArch cores, Dolphin) or at their start screen (DuckStation, PCSX2 and others) | commercial games |
 | One table across game updates | two builds of a test program | a real game update |
 | Updating Wolf CE | the check and the download against GitHub | the package install on a real update |
 
@@ -133,7 +134,9 @@ game reports are welcome; the issue forms ask for what is needed.
 ## Support
 
 Wolf CE is free and stays free. If it is useful to you, you can support
-its development on [Ko-fi](https://ko-fi.com/wolfyrion).
+its development on Ko-fi:
+
+<a href="https://ko-fi.com/wolfyrion"><img src="https://storage.ko-fi.com/cdn/kofi6.png?v=6" alt="Support me on Ko-fi" height="54"></a>
 
 ## License
 

@@ -19,7 +19,7 @@ and [ENGINE_GAMES.md](ENGINE_GAMES.md).
   for several game versions and the repair is offered when an update is
   seen. Open: a real game update to confirm it.
 - **Emulators.** More consoles by their own memory maps and more cheat
-  code formats. PlayStation 2 codes are covered by tests only so far.
+  code formats. Open: commercial games, which are not run here.
 - **Updates.** Wolf CE offers its own updates from 2.2.0, and from the
   release after 2.2.3 every release is signed and a copy installs only
   signed ones.

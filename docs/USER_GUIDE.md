@@ -450,12 +450,15 @@ release, with "WolfCE" and its version as the program's name. Nothing
 about you, your games or your tables. What is trusted: the download is
 taken from GitHub's own hosts only, must be exactly as large as the
 release says, and is used only when its SHA-256 equals the one published
-beside it in the release.
+beside it in the release. From 2.2.4 that checksum file must also carry
+the signature of Wolf CE's release key, so a release somebody else put in
+the project's place is refused; `wolfce-cli release-key` shows the key
+your copy asks for.
 
-While the repository is private, GitHub answers the check only with a
-token: **Settings > Network > GitHub token > Set Token...** keeps one in
-your desktop's keyring, and it is sent to `api.github.com` alone. A public
-repository needs none.
+The check needs no account and no token. (A token is only for a build
+that looks at a private repository: **Settings > Network > GitHub token >
+Set Token...** keeps it in your desktop's keyring, and it is sent to
+`api.github.com` alone.)
 
 ## Repair a Copy after an update
 

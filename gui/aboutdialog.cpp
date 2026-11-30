@@ -2,13 +2,58 @@
 #include <QPixmap>
 #include <QHBoxLayout>
 
+#include <QDesktopServices>
 #include <QDialogButtonBox>
+#include <QIcon>
 #include <QLabel>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QUrl>
 #include <QTabWidget>
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
 namespace ce::gui {
+
+namespace {
+
+/// A coffee cup with a heart, drawn here so the button needs no picture file
+/// of somebody else's.
+QIcon coffeeCupIcon(int side, qreal ratio) {
+    QPixmap pix(QSize(side, side) * ratio);
+    pix.setDevicePixelRatio(ratio);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    const qreal u = side / 24.0;
+    // The handle, behind the cup.
+    p.setPen(QPen(Qt::white, 2.2 * u));
+    p.setBrush(Qt::NoBrush);
+    p.drawEllipse(QRectF(14.5 * u, 8 * u, 7 * u, 7 * u));
+    // The cup.
+    QPainterPath cup;
+    cup.moveTo(2.5 * u, 5.5 * u);
+    cup.lineTo(18 * u, 5.5 * u);
+    cup.lineTo(18 * u, 13 * u);
+    cup.cubicTo(18 * u, 17 * u, 15 * u, 19.5 * u, 11.5 * u, 19.5 * u);
+    cup.lineTo(9 * u, 19.5 * u);
+    cup.cubicTo(5.5 * u, 19.5 * u, 2.5 * u, 17 * u, 2.5 * u, 13 * u);
+    cup.closeSubpath();
+    p.setPen(Qt::NoPen);
+    p.setBrush(Qt::white);
+    p.drawPath(cup);
+    // The heart on it.
+    QPainterPath heart;
+    heart.moveTo(10.25 * u, 16.2 * u);
+    heart.cubicTo(4.5 * u, 12.5 * u, 6.5 * u, 7.6 * u, 10.25 * u, 10.3 * u);
+    heart.cubicTo(14 * u, 7.6 * u, 16 * u, 12.5 * u, 10.25 * u, 16.2 * u);
+    p.setBrush(QColor(0xFF, 0x5E, 0x5B));
+    p.drawPath(heart);
+    return QIcon(pix);
+}
+
+} // namespace
 
 AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("About Wolf CE Linux"));
@@ -22,8 +67,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
         "<p>A memory scanner, debugger and code injection tool for native Linux, "
         "Wine, Proton and Steam games, compatible with Cheat Engine tables.</p>"
         "<p>Free and open source under the MIT license.</p>"
-        "<p>If Wolf CE is useful to you, you can "
-        "<a href='https://ko-fi.com/wolfyrion'>support its development</a>.</p>"))
+        "<p>If Wolf CE is useful to you, you can support its development:</p>"))
         .arg(CECORE_VERSION));
     about->setTextFormat(Qt::RichText);
     about->setOpenExternalLinks(true);
@@ -44,12 +88,35 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     }
     logo->setAlignment(Qt::AlignTop);
     aboutRow->addWidget(logo);
-    aboutRow->addWidget(about, 1);
+    // The text, and under it the button to the Ko-fi page.
+    auto* aboutColumn = new QVBoxLayout;
+    aboutColumn->setSpacing(10);
+    aboutColumn->addWidget(about);
+    support_ = new QPushButton(tr("Support me on Ko-fi"), aboutPage);
+    const int cup = fontMetrics().height() * 3 / 2;
+    support_->setIcon(coffeeCupIcon(cup, devicePixelRatioF()));
+    support_->setIconSize(QSize(cup, cup));
+    support_->setCursor(Qt::PointingHandCursor);
+    support_->setToolTip(QStringLiteral("https://ko-fi.com/wolfyrion"));
+    // Its own colours in both themes, as a link out of the app and not one of
+    // the app's own actions.
+    support_->setStyleSheet(QStringLiteral(
+        "QPushButton { background: #1F6FB5; color: white; border: none; border-radius: 8px;"
+        " padding: 0.55em 1.2em; font-weight: 600; font-size: 110%; }"
+        "QPushButton:hover { background: #2A80CB; }"
+        "QPushButton:pressed { background: #185A94; }"
+        "QPushButton:focus { outline: 2px solid palette(highlight); outline-offset: 2px; }"));
+    connect(support_, &QPushButton::clicked, this,
+            [] { QDesktopServices::openUrl(QUrl(QStringLiteral("https://ko-fi.com/wolfyrion"))); });
+    aboutColumn->addWidget(support_, 0, Qt::AlignLeft);
+    aboutColumn->addStretch(1);
+    aboutRow->addLayout(aboutColumn, 1);
     tabs_->addTab(aboutPage, tr("About"));
 
     credits_ = QString(tr(
         "<p>Wolf CE began as <b>cheat-engine-linux</b> by Taceddin Sancak and its contributors, an "
-        "MIT-licensed memory scanner for Linux, and has been rewritten and extended since.</p>"
+        "MIT-licensed memory scanner for Linux, written from scratch in C++ and Qt. It is a separate "
+        "project and not Cheat Engine itself. Wolf CE has been rewritten and extended since.</p>"
         "<p>It opens the cheat tables (.CT) of <b>Cheat Engine</b> by Eric \"Dark Byte\" Heijnen, the program "
         "that defined this kind of tool, and runs their Lua and Auto Assembler scripts. "
         "Wolf CE is independent: it is not affiliated with Cheat Engine and uses none of its code.</p>"

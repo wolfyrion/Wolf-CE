@@ -294,6 +294,34 @@ void LinuxProcessHandle::forgetMappings() {
     mappedRanges_.reset();
 }
 
+namespace {
+// The bytes of executable memory mapped without read permission, through
+// /proc/<pid>/mem; nothing when `address` is not in such a mapping.
+std::optional<size_t> readUnreadableCode(pid_t pid, uintptr_t address, void* buffer, size_t size) {
+    uintptr_t end = 0;
+    {
+        std::ifstream maps("/proc/" + std::to_string(pid) + "/maps");
+        for (std::string line; std::getline(maps, line);) {
+            unsigned long low = 0, high = 0;
+            char perms[5] = {};
+            if (std::sscanf(line.c_str(), "%lx-%lx %4s", &low, &high, perms) != 3 || address < low || address >= high) continue;
+            if (perms[0] == 'r' || perms[2] != 'x' || perms[3] != 'p') return std::nullopt;
+            end = high;
+            break;
+        }
+    }
+    if (!end) return std::nullopt;
+    size = std::min<size_t>(size, end - address);
+    const int fd = ::open(("/proc/" + std::to_string(pid) + "/mem").c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return std::nullopt;
+    ssize_t got;
+    do { got = ::pread(fd, buffer, size, static_cast<off_t>(address)); } while (got < 0 && errno == EINTR);
+    ::close(fd);
+    if (got <= 0) return std::nullopt;
+    return static_cast<size_t>(got);
+}
+}  // namespace
+
 Result<size_t> LinuxProcessHandle::read(uintptr_t address, void* buffer, size_t size) {
     if (!sameProcess()) return std::unexpected(std::make_error_code(std::errc::no_such_process));
     if (!stillOwned()) return std::unexpected(std::make_error_code(std::errc::operation_not_permitted));
@@ -307,6 +335,15 @@ Result<size_t> LinuxProcessHandle::read(uintptr_t address, void* buffer, size_t 
     struct iovec remote = { (void*)address,  size };
 
     ssize_t n = memoryTransfer(pid_,[&](pid_t task){return process_vm_readv(task,&local,1,&remote,1,0);});
+    if (n < 0 && errno == EFAULT) {
+        // Code a JIT keeps writable and executable but not readable (the
+        // Play! PlayStation 2 emulator: "-wxp"): the processor reads it, and
+        // process_vm_readv does not. /proc/<pid>/mem does, with the same
+        // ptrace permission. Only for such code, so a guard page stays
+        // unreadable.
+        if (const auto got = readUnreadableCode(pid_, address, buffer, size)) return *got;
+        errno = EFAULT;
+    }
     if (n < 0) {
         // The usual cause of a blank memory/disassembly pane: EPERM from
         // ptrace_scope on a non-child same-user process. `CE_LOG=ptrace:debug`

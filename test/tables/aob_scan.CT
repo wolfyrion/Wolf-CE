@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sample table written for Wolf CE's table corpus (MIT, as the project). -->
+<CheatTable CheatEngineTableVersion="45">
+  <CheatEntries>
+    <CheatEntry>
+      <ID>1</ID>
+      <Description>"Ammo never drops (AOB scan)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+aobscanmodule(ammoHook,game.exe,FF 4E 10 8B 46 10 85 C0)
+alloc(newmem,$100,ammoHook)
+label(return)
+registersymbol(ammoHook)
+
+newmem:
+  {$try}
+  mov eax,[rsi+10]
+  {$except}
+  xor eax,eax
+  {$endtry}
+  test eax,eax
+  jmp return
+
+ammoHook:
+  jmp newmem
+  nop
+return:
+
+[DISABLE]
+ammoHook:
+  db FF 4E 10 8B 46 10
+
+unregistersymbol(ammoHook)
+dealloc(newmem)
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>2</ID>
+      <Description>"32-bit game: gold (hook in a 32-bit program)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+aobscanmodule(goldHook,game32.exe,89 46 08 5E 5D C3)
+alloc(newmem,$100)
+label(return)
+
+newmem:
+  push ebp
+  mov ebp,esp
+  mov dword ptr [esi+08],#99999
+  pop ebp
+  jmp return
+
+goldHook:
+  jmp newmem
+  nop
+return:
+
+[DISABLE]
+goldHook:
+  db 89 46 08 5E 5D C3
+dealloc(newmem)
+</AssemblerScript>
+    </CheatEntry>
+  </CheatEntries>
+</CheatTable>

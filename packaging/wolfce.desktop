@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wolf CE
+GenericName=Memory scanner and debugger
+Comment=Memory scanner and debugger for Linux
+Exec=wolfce %f
+Icon=wolfce
+Categories=Development;Debugger;
+MimeType=application/x-wolfce-table;application/x-cheat-engine-table;application/x-cheat-engine-trainer;
+Terminal=false

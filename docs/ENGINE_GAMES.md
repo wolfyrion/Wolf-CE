@@ -1,0 +1,101 @@
+# Engines and the games they were checked on
+
+This page lists every game Wolf CE's maintainer has at hand
+whose engine Wolf CE reads by name, with the engine's version and what was
+checked on it. "Files" means the game's files were read with the game not
+running; "running" means the game was open and Wolf CE read its memory.
+A game that is not listed still works by scanning.
+
+Online games and games with anti-cheat are checked offline or not at all.
+
+## Unity
+
+| Game | Unity | Scripting | Checked |
+|---|---|---|---|
+| Blasphemous | 2017.4.40 | Mono | running, under Proton (Mono classes and values) |
+| Disco Elysium | 2020.3.12 | IL2CPP, metadata 27 | running, under Proton (2026-11-29, twice): 16,187 classes read from the game, `PlayerCharacterState` found by name with XpAmount, Level, SkillPoints and Money and two live objects; the game kept running, nothing is loaded into it |
+| Skul | 2020.3.34 | Mono | not yet |
+| Insect Swarm | 2021.2.7 | Mono | not yet |
+| RimWorld | 2022.3.35 | Mono | running, under Proton (2026-11-29): classes by name in about a second (`Verse.Game`...), fields and live objects through the Mono helper; the game kept running |
+| Soulstone Survivors | 2022.3.62 | IL2CPP, metadata 31 | files (14,600 types); not running |
+| Hollow Knight | 6000.0.61 (Unity 6) | Mono, native Linux | running (PlayerData, health and geo read and written) |
+| Vampire Survivors | 6000.0.62 (Unity 6) | IL2CPP, metadata 31 | files (42,100 types) and running under Proton (classes, values, a hook, a call) |
+
+Open: Unity 6 releases after 6000.0, and Skul as a Mono game under Proton.
+
+## Unreal Engine
+
+The version is the one the game's program names in its version resource
+(`wolfce-cli pe-info`), or the one the browser finds.
+
+| Game | Unreal | Checked |
+|---|---|---|
+| Remnant: From the Ashes | 4.22 | running (names, objects, calls into the game) |
+| Mortal Shell | 4.25 | not yet |
+| The King of Fighters XV | 4.26 | online game: not checked |
+| Atomic Heart | 4.27 | not yet |
+| The First Berserker: Khazan | 4.27 | not yet |
+| Witchfire | 4.27 | not yet |
+| Hogwarts Legacy | 4.27, modified | running (425,955 objects, Actor and Character properties) |
+| Stellar Blade | 4.26, by a string in its program | not yet |
+| Black Myth: Wukong | 5.0 | running (200,047 objects, the player's controller and character) |
+| Lords of the Fallen | 5.1 | Easy Anti-Cheat: offline only; not yet |
+| Robocop: Rogue City | 5.2 | running, under Proton (2026-11-29): 170,269 objects, engine classes with their properties, the game's own classes (`/Script/Game.LootItem`...); the game kept running. Started through Aurora (Cheat Happens) it ends within two minutes on this PC, with or without Wolf CE |
+| Clair Obscur: Expedition 33 | 5.4 (file version 5.4.4) | running, under Proton (2026-11-29): 233,135 objects, engine classes with their properties, 117 game classes under `/Script/SandFall`; the game kept running |
+| Greedland | 5.5 | running, under Proton (2026-11-29): tables found without addresses in about a second, 62,764 objects, engine and game classes with their properties; the game kept running |
+| Lies of P, Myst, Days Gone, Ace Combat 7, Mortal Kombat 1 | not named in the program | not yet |
+
+Open: a property's value read and written in an Unreal 5 game of 5.1 or
+later, a running game on 5.1, 5.3 and 5.4, and what 5.6 and 5.7 changed, for which
+the library has no game.
+
+## Godot
+
+| Game | Godot | Checked |
+|---|---|---|
+| Until Then | 4.1.4, custom build | running, under Proton (2026-11-29): ObjectDB found, 5,291 objects, nodes by name (`Game`, `Store`, `Story`) and their GDScript variables with addresses; the game kept running |
+
+## RE Engine
+
+| Game | Format | Checked |
+|---|---|---|
+| Street Fighter 6 | type database 71 | files (215,196 types, every one named since 30 November, arrays by their elements; 178,168 instance fields, none outside its class's size; a class's fields with the inherited ones read as one layout); online game with anti-cheat: not attached to |
+
+Open: a running offline RE Engine game, and the other format versions.
+
+## Engines without a reflection system
+
+These engines are plain C++: their way in is the type information (RTTI)
+the program keeps. `wolfce-cli pe-classes <file> [text]` reads the classes
+from the program's file, without the game running; on a running game
+`wolfce-cli rtti <pid> --classes <text>` and `--objects <Class>` give the
+classes and their live objects (since 2.1.8; on a running 64-bit game
+since 2.1.10, checked on a Windows test program under Wine and Proton).
+
+A game profile (`wolfce-cli game-profile <folder>`, the Game Profiles
+window, the agent tool `game_profile`) names these engines from the class
+names: FromSoftware's by its `DLRF::` and `FD4::` classes, REDengine 3 by
+`CR4Game`, Creation Engine by `TESForm` and `PlayerCharacter`, id Tech by
+its `idDecl...` classes, Decima by `RTTIRefObject`.
+
+Read from the files on 2026-11-29 (no game was started):
+
+| Game | Engine | Classes in the program | The player's class, for example |
+|---|---|---|---|
+| Dark Souls Remastered | FromSoftware | 6,477 | `DLNRD::PlayerData` |
+| Dark Souls II: Scholar of the First Sin | FromSoftware | 5,087 | 135 classes with "player" in the name |
+| Dark Souls III | FromSoftware | 10,292 | `NS_SPRJ::PlayerIns : NS_SPRJ::ChrIns` |
+| Sekiro | FromSoftware | 10,747 | `NS_SPRJ::PlayerIns : NS_SPRJ::ChrIns` |
+| Elden Ring | FromSoftware | 9,750 | `CS::PlayerIns : CS::ChrIns, CS::FieldInsBase`. Running under Proton without its anti-cheat (2026-11-30, 2.2.3): `CS::PlayerIns` and `CS::PlayerGameData` first of the likely classes, 15 live `CS::PlayerIns` and 21 `CS::PlayerGameData` objects, one of which the program points to at `eldenring.exe+3D64FD8` |
+| The Witcher 3 | REDengine 3 | 11,440 | `CR4Player : CPlayer, CActor, CGameplayEntity`. Running under Proton (2026-11-30, 2.2.3): the likely player classes with `CPlayer` and `CR4Player` first, four live `CR4Player` objects, no place in the program found that points to one (the game holds its player by handle) |
+| Cyberpunk 2077 | REDengine 4 | 153, all of libraries | none in the program (built without RTTI). Its script bundle `r6/cache/final.redscripts` names 9,977 classes with their fields: `wolfce-cli redscripts <file> --class PlayerPuppet` (`PlayerPuppet : ScriptedPuppet, gamePuppet...`, 149 fields of its own), names and types only, no memory offsets. Since 2.1.14 the C++ Classes window and the agents' `rtti_classes` read the file by themselves when the game is open (checked on the file: 9,977 classes in 27 ms, `PlayerPuppet` first). Running under Proton (2026-11-30): the class record of `PlayerPuppet` holds 149 field records at 0x420 to 0x9AC, named as in the script file without the "m_" (145) or as they are (4); its base pointer leads to `ScriptedPuppet` |
+| Skyrim Special Edition | Creation Engine | 7,376 | `PlayerCharacter`. Running under Proton (2026-11-29, 2.1.11): the class list in a second, one live `PlayerCharacter`, four places in the program that point to it (`SkyrimSE.exe+20B7728`...), and its fields named (`TESRace`, `TESObjectCELL`, `ActorMagicCaster`); the game kept running. Value search (2026-11-30, 2.2.3): health 100 at five places in the class, none of which followed a loss of 20; the game keeps health as a base plus a damage value, which is the float at `[SkyrimSE.exe+20B7728]+238` (-20, back to 0 when healed) |
+| Doom: The Dark Ages | id Tech 8 | 13,477 | `idPlayer : idActorPlayer, idActor, idAnimatedEntity, idEntity`. Running under Proton (2026-11-30, 2.2.3): `idPlayer` first of the likely classes; at the main menu no object, with a chapter loaded one live `idPlayer`, one `idPlayerHealth` (inside it) and one `idPlayerController`; no place in the program found that points to them |
+| Indiana Jones and the Great Circle | id Tech 7 | 13,968 | 395 classes with "player" in the name |
+| Horizon Zero Dawn | Decima | 7,928 | `Player : NetReplicatedObject, RTTIObject, WeakPtrTarget`. Running under Proton (2026-11-30, 2.2.3): `Player` first of the likely classes; the live object belongs to `PlayerGame : Player` (one object, none under `Player` itself), two `PlayerGameState`, and one `PlayerProfile` that the program points to at `HorizonZeroDawn.exe+7152580` |
+| NieR:Automata | PlatinumGames | 2,769 | `UIPlayerHpGauge` and 18 more |
+| Portal | Source, native Linux (32-bit) | `portal/bin/server.so` 1,753, `client.so` 1,166, `bin/engine.so` 530 | `CBasePlayer`, `C_Portal_Player : C_BaseHLPlayer, C_BasePlayer` (from the files, 2026-11-30) |
+
+Open: each of the others on the running game (offline): the live objects of the player's class and a value in
+one. Cyberpunk 2077: where its script fields sit in memory (its own type
+system at run time), which needs the game running.

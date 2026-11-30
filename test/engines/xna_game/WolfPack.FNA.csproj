@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Game.cs on FNA (its release's FNA.Core.csproj at $(FNADir), with
+       FNA3D built from the same release), for test/engine_games_gate.py. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>WolfPack</AssemblyName>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>disable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(FNADir)/FNA.Core.csproj" />
+  </ItemGroup>
+</Project>

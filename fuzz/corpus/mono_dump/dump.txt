@@ -1,0 +1,11 @@
+# ready pid=123
+IMG Assembly-CSharp
+CLS .Player
+FLD 0x18 - System.Int32 health
+FLD 0x10 - System.String playerName
+FLD 0x0 S System.Int32 instanceCount
+CLS Game.Enemies.Boss
+FLD 0x20 - System.Single hp
+IMG mscorlib
+CLS System.String
+# done

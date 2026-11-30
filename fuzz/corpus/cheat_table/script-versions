@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheatTable><CheatEntries><CheatEntry><ID>1</ID><Description>"Health"</Description><VariableType>Auto Assembler Script</VariableType><AssemblerScript>[ENABLE]
+aobscanmodule(hp,Game.exe,89 83 B0 01)
+[DISABLE]
+</AssemblerScript></CheatEntry></CheatEntries>
+  <WolfCEScriptVersions><Record ID="1" Current="1.1"><Version Label="1.0">[ENABLE]
+aobscanmodule(hp,Game.exe,89 83 A8 01)
+[DISABLE]
+</Version></Record></WolfCEScriptVersions>
+</CheatTable>

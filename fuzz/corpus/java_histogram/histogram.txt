@@ -1,0 +1,6 @@
+ num     #instances         #bytes  class name (module)
+-------------------------------------------------------
+   1:          1200          96000  [B (java.base@21)
+   2:             3             72  Game$WolfPlayer
+   3:             1             24  [[Ljava.lang.String;
+Total          1204          96096

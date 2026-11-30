@@ -1,0 +1,35 @@
+# Wolf CE for the AUR, as "wolf-ce-bin": the Arch package of a release,
+# installed as it was built and tested there (with the release's own trainer
+# runner, the same file every download carries). Not on the AUR yet.
+#
+# To publish a version: set pkgver, put the release's checksum of
+#   wolf-ce-<version>-1-x86_64.pkg.tar.zst
+# into sha256sums (its .sha256 file on the release page), run
+#   makepkg --printsrcinfo > .SRCINFO
+# and push PKGBUILD, .SRCINFO and wolf-ce.install to the AUR repository.
+pkgname=wolf-ce-bin
+pkgver=2.2.4
+pkgrel=1
+pkgdesc="Memory scanner, debugger and trainer for Linux, Wine and Proton games; opens Cheat Engine tables"
+arch=('x86_64')
+url="https://github.com/wolfyrion/Wolf-CE"
+license=('MIT')
+depends=('qt6-base' 'capstone' 'elfutils' 'openssl' 'zlib' 'hicolor-icon-theme')
+optdepends=('soundtouch: pitch-corrected audio under the speedhack'
+            'mono: Mono/Unity dissector for native Mono games'
+            'sqlite: the SQL objects of Lua scripts (createSQLite3Connection)'
+            'qt6-wayland: native Wayland windows')
+provides=('wolf-ce' 'wolfce')
+conflicts=('wolf-ce' 'wolfce')
+install=wolf-ce.install
+# The files are installed byte for byte as released: the trainer runner's
+# checksum is published with each release and signed trainers name it.
+options=('!strip' '!debug')
+_file="wolf-ce-$pkgver-1-x86_64.pkg.tar.zst"
+source=("${WOLFCE_RELEASE_FILE:-https://github.com/wolfyrion/Wolf-CE/releases/download/v$pkgver/$_file}")
+noextract=("$_file")
+sha256sums=('SKIP')   # replaced by the release's checksum when a version is published
+
+package() {
+    bsdtar -xf "$srcdir/$_file" -C "$pkgdir" --exclude '.PKGINFO' --exclude '.MTREE' --exclude '.BUILDINFO' --exclude '.INSTALL'
+}

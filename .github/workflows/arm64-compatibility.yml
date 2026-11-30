@@ -1,0 +1,125 @@
+name: ARM64 kernel compatibility
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm64-frontends:
+    # Native ARM64 hardware: GitHub's runner only. tools/ci-local.sh (act) skips it.
+    if: github.actor != 'nektos/act'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install native ARM64 GUI dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
+            build-essential cmake ninja-build qt6-base-dev qt6-base-dev-tools \
+            libcapstone-dev libdw-dev zlib1g-dev python3 fonts-dejavu-core
+      - name: Reuse architecture-specific dependency builds
+        uses: actions/cache@v6
+        with:
+          path: build/_deps
+          key: cecore-frontend-deps-${{ github.workspace }}-${{ runner.os }}-${{ runner.arch }}-keystone-0.9.2-mips-${{ hashFiles('cmake/patch_keystone.cmake') }}
+      - name: Build native core, application, CLI and live register test serially
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          nice -n 10 cmake --build build --target gui_register_smoke wolfce cescan code_write_integration memory_image_integration native_call_image_integration native_call_exec_integration -j1
+      - name: Require native ARM64 register editing and GUI, CLI and Lua runtime checks
+        run: |
+          python3 test/gui_runtime_gate.py build --report build/compatibility-evidence/arm64-frontends.json
+          python3 test/gui_runtime_gate.py build --leader-exit --report build/compatibility-evidence/arm64-frontends-leader-exit.json
+          python3 test/code_write_gate.py build --output build/compatibility-evidence/code-write.log --report build/compatibility-evidence/code-write.json
+          python3 test/memory_image_gate.py build --output build/compatibility-evidence/memory-image.log --report build/compatibility-evidence/memory-image.json
+          python3 test/native_call_image_gate.py build --output build/compatibility-evidence/native-call-image.log --report build/compatibility-evidence/native-call-image.json
+          python3 test/native_call_exec_gate.py build --output build/compatibility-evidence/native-call-exec.log --report build/compatibility-evidence/native-call-exec.json
+          # An ordinary ARM64 glibc program through the CLI, Lua and ceserver.
+          gcc -O1 -pthread -o build/dynamic_fixture_glibc test/static_fixture.c
+          python3 test/frontend_target_gate.py build build/dynamic_fixture_glibc --ceserver \
+            --report build/compatibility-evidence/arm64-frontends-targets.json
+      - name: Drive a live ARM64EC program under Wine (Hangover)
+        timeout-minutes: 25
+        run: |
+          set -e
+          mkdir -p build/arm64ec/debs
+          cd build/arm64ec
+          curl -fsSL --retry 3 -o hangover.tar \
+            https://github.com/AndreRH/hangover/releases/download/hangover-11.16/hangover_11.16_ubuntu2404_noble_arm64.tar
+          echo "94611dad2b23978d35825a018c81b3947caaec174aa04c052849d37bc6a39e72  hangover.tar" | sha256sum -c -
+          tar -xf hangover.tar -C debs && rm hangover.tar
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
+            $(find "$PWD/debs" -name '*.deb')
+          curl -fsSL --retry 3 -o llvm-mingw.tar.xz \
+            https://github.com/mstorsjo/llvm-mingw/releases/download/20260908/llvm-mingw-20260908-ucrt-ubuntu-22.04-aarch64.tar.xz
+          echo "c907dd2302a292b663add18752a55ce9d544ca0fd19cf33c086ca242d5994ea6  llvm-mingw.tar.xz" | sha256sum -c -
+          tar -xf llvm-mingw.tar.xz && rm llvm-mingw.tar.xz
+          llvm-mingw-20260908-ucrt-ubuntu-22.04-aarch64/bin/arm64ec-w64-mingw32-clang -O1 \
+            -o arm64ec_fixture.exe ../../test/arm64ec_fixture.c
+          cd ../..
+          # Yama scope 1: like the other Wine gates, run the program and the tool as root.
+          sudo python3 test/arm64ec_target_gate.py build build/arm64ec/arm64ec_fixture.exe \
+            --report build/compatibility-evidence/arm64ec.json
+      - name: Save frontend logs, screenshots and operation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-frontend-evidence
+          path: |
+            build/compatibility-evidence/arm64-frontends*
+            build/compatibility-evidence/arm64ec.json
+            build/compatibility-evidence/code-write.*
+            build/compatibility-evidence/memory-image.*
+            build/compatibility-evidence/native-call-image.*
+            build/compatibility-evidence/native-call-exec.*
+          if-no-files-found: error
+
+  arm64-syscalls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install cross compiler and full-system emulator
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-system-arm python3 curl cmake
+      - name: Require real ARM64 memory, register, breakpoint, trace, relocation and recovery operations
+        run: |
+          nice -n 10 bash tools/check-arm64-vm.sh
+          CECORE_VM_PAGE_SIZE=65536 nice -n 10 bash tools/check-arm64-vm.sh
+      - name: Save guest logs and operation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-syscall-evidence
+          path: |
+            build/arm64-vm/guest.log
+            build/arm64-vm/arm64-syscalls.json
+            build/arm64-vm/guest-64k.log
+            build/arm64-vm/arm64-syscalls-64k.json
+            build/arm64-vm/relocation.log
+            build/arm64-vm/arm64-relocation.json
+            build/arm64-vm/relocation-64k.log
+            build/arm64-vm/arm64-relocation-64k.json
+            build/arm64-vm/code-write.log
+            build/arm64-vm/memory-image.log
+            build/arm64-vm/arm64-code-write.json
+            build/arm64-vm/arm64-memory-image.json
+            build/arm64-vm/code-write-64k.log
+            build/arm64-vm/memory-image-64k.log
+            build/arm64-vm/arm64-code-write-64k.json
+            build/arm64-vm/arm64-memory-image-64k.json
+            build/arm64-vm/native-call-image.log
+            build/arm64-vm/arm64-native-call-image.json
+            build/arm64-vm/native-call-image-64k.log
+            build/arm64-vm/arm64-native-call-image-64k.json
+            build/arm64-vm/native-call-exec.log
+            build/arm64-vm/arm64-native-call-exec.json
+            build/arm64-vm/native-call-exec-64k.log
+            build/arm64-vm/arm64-native-call-exec-64k.json
+          if-no-files-found: error

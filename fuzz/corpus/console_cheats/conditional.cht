@@ -1,0 +1,7 @@
+cheats = 2
+cheat0_desc = "While L is held: 99 lives; os.exit()"
+cheat0_code = "D033AFA1 0020+8033B21E 0063"
+cheat0_enable = false
+cheat1_desc = "PSX below 5"
+cheat1_code = "E209C3E8 0005+3009C3EA 0009+D109C3E8 0001+8009C3EC 03E7"
+cheat1_enable = true

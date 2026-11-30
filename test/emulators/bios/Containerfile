@@ -1,0 +1,11 @@
+# Emulators that need a console's BIOS or firmware to run games
+# (tools/check-bios-emulators.sh): their official Linux builds are unpacked
+# into /work by that script and started here without any BIOS, firmware,
+# keys or games, so only what each emulator sets up at its own startup is
+# checked. Xvfb gives them a display.
+FROM docker.io/library/archlinux:latest
+RUN pacman -Syu --noconfirm --needed xorg-server-xvfb python procps-ng which mesa vulkan-swrast libglvnd \
+    libx11 libxext libxrandr libxi libxcursor libxinerama libxkbcommon libxkbcommon-x11 xcb-util-cursor xcb-util-wm \
+    xcb-util-image xcb-util-keysyms xcb-util-renderutil fontconfig freetype2 alsa-lib libpulse sdl2 dbus gtk3 \
+    capstone elfutils qt6-base libdecor wayland jack2 libusb openal dolphin-emu \
+    && pacman -Scc --noconfirm

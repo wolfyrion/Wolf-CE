@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-wolfce-table">
+    <comment>Wolf CE table</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.wce"/>
+    <glob pattern="*.WCE"/>
+  </mime-type>
+  <mime-type type="application/x-cheat-engine-table">
+    <comment>Cheat Engine cheat table</comment>
+    <glob pattern="*.CT"/>
+    <glob pattern="*.ct"/>
+  </mime-type>
+  <mime-type type="application/x-cheat-engine-trainer">
+    <comment>Cheat Engine trainer</comment>
+    <glob pattern="*.CETRAINER"/>
+    <glob pattern="*.cetrainer"/>
+  </mime-type>
+</mime-info>

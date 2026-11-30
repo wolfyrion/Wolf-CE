@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sample table written for Wolf CE's table corpus (MIT, as the project). -->
+<CheatTable CheatEngineTableVersion="45">
+  <CheatEntries>
+    <CheatEntry>
+      <ID>1</ID>
+      <Description>"Infinite health (code injection)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>{ Game   : game.exe
+  The standard code injection template, with a value kept in the cave. }
+
+define(address,"game.exe"+1A2B3C)
+define(bytes,F3 0F 11 83 B0 03 00 00)
+
+[ENABLE]
+assert(address,bytes)
+alloc(newmem,$1000,"game.exe"+1A2B3C)
+label(code)
+label(return)
+label(maxHealth)
+registersymbol(maxHealth)
+
+newmem:
+  movss xmm0,[maxHealth]
+code:
+  movss [rbx+000003B0],xmm0
+  jmp return
+maxHealth:
+  dd (float)100
+
+address:
+  jmp newmem
+  nop 3
+return:
+
+[DISABLE]
+address:
+  db bytes
+  // movss [rbx+000003B0],xmm0
+
+unregistersymbol(maxHealth)
+dealloc(newmem)
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>2</ID>
+      <Description>"Max health"</Description>
+      <VariableType>Float</VariableType>
+      <Address>maxHealth</Address>
+    </CheatEntry>
+  </CheatEntries>
+</CheatTable>

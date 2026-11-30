@@ -1,0 +1,45 @@
+name: Something does not work
+description: A crash, a wrong result, or a window that misbehaves
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Wolf CE version and download
+      description: Help > About shows the version. Which download (AppImage, portable folder, .deb, Arch package, built from source)?
+      placeholder: 2.2.1, AppImage
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and desktop
+      placeholder: Ubuntu 24.04, GNOME on Wayland
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: The game or program
+      description: Its name, and how it runs (native Linux, Proton or Wine, an emulator). Single-player and offline only, see below.
+      placeholder: Skyrim Special Edition, Proton
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did, what you expected, what happened
+      description: The clicks or the command, in order. What the status bar or the dialog said.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Start Wolf CE with `WOLFCE_LOG=debug WOLFCE_LOG_FILE=~/wolfce.log wolfce`, repeat the problem, and attach the file. Leave out anything private."
+      render: text
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: This is not about getting past an anti-cheat or about an online game. (Such reports are closed.)
+          required: true

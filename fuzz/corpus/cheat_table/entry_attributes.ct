@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheatTable CheatEngineTableVersion="45">
+  <CheatEntries>
+    <CheatEntry>
+      <ID>1</ID>
+      <Description>"Script"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+[DISABLE]
+</AssemblerScript>
+      <CheatEntries>
+        <CheatEntry NoCheckbox="1">
+          <ID>2</ID>
+          <Description>"Info"</Description>
+          <GroupHeader>1</GroupHeader>
+          <CheatEntries>
+            <CheatEntry AllowIncreaseOnActivate="1" ValueOnActivate="5">
+              <ID>3</ID>
+              <Description>"Gold"</Description>
+              <VariableType>4 Bytes</VariableType>
+              <Address>[base]+10</Address>
+            </CheatEntry>
+            <CheatEntry/>
+          </CheatEntries>
+        </CheatEntry>
+      </CheatEntries>
+    </CheatEntry>
+  </CheatEntries>
+  <Comments>seed</Comments>
+</CheatTable>

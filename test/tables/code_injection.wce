@@ -1,0 +1,27 @@
+{
+  "format": "wolfce-table",
+  "version": 1,
+  "games": [
+    {
+      "programs": ["game.exe"]
+    }
+  ],
+  "cheats": [
+    {
+      "id": 1,
+      "name": "Infinite health (code injection)",
+      "kind": "script",
+      "script": {
+        "asm": "{ Game   : game.exe\n  The standard code injection template, with a value kept in the cave. }\n\ndefine(address,\"game.exe\"+1A2B3C)\ndefine(bytes,F3 0F 11 83 B0 03 00 00)\n\n[ENABLE]\nassert(address,bytes)\nalloc(newmem,$1000,\"game.exe\"+1A2B3C)\nlabel(code)\nlabel(return)\nlabel(maxHealth)\nregistersymbol(maxHealth)\n\nnewmem:\n  movss xmm0,[maxHealth]\ncode:\n  movss [rbx+000003B0],xmm0\n  jmp return\nmaxHealth:\n  dd (float)100\n\naddress:\n  jmp newmem\n  nop 3\nreturn:\n\n[DISABLE]\naddress:\n  db bytes\n  // movss [rbx+000003B0],xmm0\n\nunregistersymbol(maxHealth)\ndealloc(newmem)\n"
+      },
+      "needs": ["game.exe"]
+    },
+    {
+      "id": 2,
+      "name": "Max health",
+      "kind": "value",
+      "address": "maxHealth",
+      "type": "float"
+    }
+  ]
+}

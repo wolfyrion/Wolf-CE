@@ -1,0 +1,10 @@
+# Free and open-source game engines from Arch Linux's packages, for the test
+# games made here (tools/check-engines.sh): Pygame, the .NET SDK (FNA and
+# MonoGame games), LÖVE and LuaJIT, Java for Defold's bob.jar, with Xvfb and the libraries Wolf CE's
+# command line and GUI checks need. Ren'Py comes from renpy.org's SDK.
+FROM docker.io/library/archlinux:latest
+# cmake, gcc and sdl3 build FNA3D and FAudio from the FNA release; Java runs
+# Defold's bob.jar.
+RUN pacman -Syu --noconfirm --needed xorg-server-xvfb python python-pygame dotnet-sdk love luajit procps-ng which cmake gcc make unzip sdl3 jre25-openjdk-headless libxi libxext libxrandr libxcursor openal glu vulkan-icd-loader \
+    mesa libglvnd sdl2 alsa-lib capstone elfutils qt6-base fontconfig freetype2 dbus \
+    && pacman -Scc --noconfirm

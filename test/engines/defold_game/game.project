@@ -1,0 +1,12 @@
+[project]
+title = Wolf Den
+
+[bootstrap]
+main_collection = /main/main.collectionc
+
+[display]
+width = 320
+height = 240
+
+[input]
+game_binding = /builtins/input/all.input_bindingc

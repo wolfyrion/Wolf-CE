@@ -1,0 +1,5 @@
+gametitle=A Game
+[Infinite Health]
+patch=1,EE,20345678,extended,000F423F
+patch=1,EE,D0345000,extended,0000FFFE
+patch=1,EE,00345680,byte,7F

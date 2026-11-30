@@ -1,0 +1,7 @@
+cheats = 2
+cheat0_desc = "Slide"
+cheat0_code = "42003A80 0100+00010003 0004+32003B00 0007"
+cheat0_enable = false
+cheat1_desc = "Unless"
+cheat1_code = "A2003A90 0000+82003A80 1234+72003A90 0001+42003A80 FFFF+00010002 0002"
+cheat1_enable = true

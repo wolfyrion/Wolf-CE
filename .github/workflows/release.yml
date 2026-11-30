@@ -1,0 +1,394 @@
+name: release
+
+# Releases are built and tested on the developer's PC: tools/ci-local.sh
+# release <tag> runs this workflow with act and uploads the files with gh
+# (docs/LOCAL_CI.md). On GitHub it only runs when started by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to release, such as v1.2.1
+        required: true
+
+env:
+  RELEASE_TAG: ${{ inputs.tag }}
+
+permissions:
+  contents: write   # action-gh-release needs this to upload assets / create the release
+
+jobs:
+  # A tag must name the version the sources build: otherwise the release would
+  # publish files and binaries that report another version.
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Tag matches the project version
+        run: |
+          project=$(sed -n 's/^project(cecore VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          tag="${RELEASE_TAG#v}"
+          echo "tag $tag, CMakeLists.txt $project"
+          test "$tag" = "$project"
+          grep -q "<release version=\"$tag\"" packaging/*.metainfo.xml
+          grep -q "^## v$tag\b" CHANGELOG.md
+
+  arm32-compatibility:
+    uses: ./.github/workflows/arm32-compatibility.yml
+
+  arm64-compatibility:
+    uses: ./.github/workflows/arm64-compatibility.yml
+
+  wine-compatibility:
+    uses: ./.github/workflows/wine-compatibility.yml
+
+  x32-compatibility:
+    uses: ./.github/workflows/x32-compatibility.yml
+
+  isa-compatibility:
+    uses: ./.github/workflows/isa-compatibility.yml
+
+  sanitizer-checks:
+    uses: ./.github/workflows/sanitizers.yml
+
+  # One trainer runner per release, in the .deb and the AppImage alike, built
+  # on Ubuntu 22.04 (glibc 2.35) so program trainers run on Ubuntu 22.04,
+  # Debian 12, SteamOS and anything newer. Check a Trainer compares a
+  # trainer's runner with this one, byte for byte.
+  trainer-runner:
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+      # tools/ci-local.sh: privileged in rootless Podman, with the session's OOM score.
+      options: ${{ vars.WOLFCE_CONTAINER_OPTIONS || '' }}
+    steps:
+      - name: Install the compiler
+        run: |
+          apt-get -o Acquire::Retries=3 update -qq
+          apt-get install -y -qq --no-install-recommends g++ binutils git ca-certificates curl xz-utils > /dev/null
+      # GitHub's runner lends its Node to a job container for the JavaScript
+      # actions (checkout, upload-artifact); act does not, so local runs fetch one.
+      - name: Node for the actions (local runs)
+        if: ${{ env.ACT }}
+        run: |
+          v=v20.18.1
+          curl -fsSLO "https://nodejs.org/dist/$v/node-$v-linux-x64.tar.xz"
+          curl -fsSL "https://nodejs.org/dist/$v/SHASUMS256.txt" | grep " node-$v-linux-x64.tar.xz\$" | sha256sum -c -
+          tar -xJf "node-$v-linux-x64.tar.xz" -C /usr/local --strip-components=1
+          rm "node-$v-linux-x64.tar.xz"
+          node --version
+      - uses: actions/checkout@v7
+      - name: Build the trainer runner
+        run: |
+          mkdir -p build
+          packaging/build-runner.sh build/wolfce-trainer-runner.release
+          glibc="$(objdump -T build/wolfce-trainer-runner.release | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1)"
+          echo "The runner needs $glibc"
+          case "$glibc" in GLIBC_2.3[0-5]|GLIBC_2.2*) ;; *) echo "::error::the runner needs $glibc, newer than 2.35"; exit 1 ;; esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trainer-runner
+          path: build/wolfce-trainer-runner.release
+          if-no-files-found: error
+
+  # The Arch Linux package (also for CachyOS, EndeavourOS and Manjaro): the
+  # PKGBUILD in packaging/arch, built by makepkg on current Arch against its
+  # own Qt, with the release's trainer runner. It is installed with pacman
+  # and started before it is published.
+  arch-package:
+    needs: [version, trainer-runner]
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel
+      options: ${{ vars.WOLFCE_CONTAINER_OPTIONS || '' }}
+    steps:
+      - name: Install the build tools
+        run: |
+          pacman -Syu --noconfirm --needed git cmake ninja python qt6-base qt6-tools capstone elfutils \
+            openssl zlib hicolor-icon-theme soundtouch xz jdk-openjdk > /dev/null
+      - name: Node for the actions (local runs)
+        if: ${{ env.ACT }}
+        run: |
+          v=v20.18.1
+          curl -fsSLO "https://nodejs.org/dist/$v/node-$v-linux-x64.tar.xz"
+          curl -fsSL "https://nodejs.org/dist/$v/SHASUMS256.txt" | grep " node-$v-linux-x64.tar.xz\$" | sha256sum -c -
+          tar -xJf "node-$v-linux-x64.tar.xz" -C /usr/local --strip-components=1
+          rm "node-$v-linux-x64.tar.xz"
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: trainer-runner
+          path: /tmp/runner
+      - name: Build the package with makepkg
+        run: |
+          # makepkg will not run as root: a build user owns a copy of the recipe
+          # and of the checkout (a local run's checkout can be readable by its
+          # owner only, so the build user could not clone it in place).
+          useradd -m builder
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          git config --system --add safe.directory "$GITHUB_WORKSPACE/.git"
+          commit="$(git rev-parse HEAD)"
+          git clone -q --no-local "$GITHUB_WORKSPACE" /tmp/source
+          mkdir -p /tmp/arch && cp packaging/arch/PKGBUILD packaging/arch/wolf-ce.install /tmp/arch/
+          chmod +x /tmp/runner/wolfce-trainer-runner.release
+          chown -R builder /tmp/arch /tmp/runner /tmp/source
+          su builder -c "cd /tmp/arch && WOLFCE_SOURCE=/tmp/source WOLFCE_COMMIT='$commit' \
+            WOLFCE_PKGVER='${RELEASE_TAG#v}' WOLFCE_TRAINER_RUNNER=/tmp/runner/wolfce-trainer-runner.release \
+            MAKEFLAGS=-j$(nproc) makepkg --noconfirm --nodeps"
+          mkdir -p dist && cp /tmp/arch/wolf-ce-*.pkg.tar.zst dist/
+          ls -l dist
+      - name: Install it and start it
+        run: |
+          pacman -U --noconfirm dist/wolf-ce-*.pkg.tar.zst > /dev/null
+          wolfce-cli --version
+          QT_QPA_PLATFORM=offscreen wolfce --version
+          cmp /tmp/runner/wolfce-trainer-runner.release /usr/bin/wolfce-trainer-runner
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-package
+          path: dist/wolf-ce-*.pkg.tar.zst
+          if-no-files-found: error
+
+  appimage:
+    needs: [version, trainer-runner, arch-package, wine-compatibility, arm64-compatibility, x32-compatibility, arm32-compatibility, isa-compatibility, sanitizer-checks]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: A login session's runtime directory, as the GitHub runner has (local runs)
+        if: ${{ env.ACT }}
+        run: |
+          mkdir -p -m 700 "/tmp/runtime-$(id -u)"
+          echo "XDG_RUNTIME_DIR=/tmp/runtime-$(id -u)" >> "$GITHUB_ENV"
+
+      # Lua 5.3 is vendored under third_party/lua and built by CMake — no
+      # upstream checkout needed.
+      - name: Install build dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
+            build-essential \
+            gcc-multilib g++-multilib \
+            cmake \
+            ninja-build \
+            qemu-system-arm \
+            mono-runtime-sgen mono-mcs libmonosgen-2.0-1 \
+            openjdk-17-jdk-headless \
+            qt6-base-dev \
+            qt6-tools-dev \
+            qt6-l10n-tools \
+            qt6-wayland \
+            libcapstone-dev \
+            zlib1g-dev \
+            libdw-dev \
+            libasound2-dev \
+            libsoundtouch-dev \
+            libssl-dev \
+            libfuse2t64 \
+            ca-certificates \
+            file \
+            wget \
+            zstd \
+            imagemagick
+
+      - name: Cache FetchContent + build directory
+        uses: actions/cache@v6
+        with:
+          path: build/_deps
+          key: cecore-deps-${{ github.workspace }}-release-${{ runner.os }}-keystone-0.9.2-mips-capstone-5.0.1-v3
+
+      - name: Configure + build (Release)
+        # Capstone 5 is built in (Ubuntu ships 4, which cannot disassemble
+        # SH-4 or 65xx console code).
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCECORE_REQUIRE_NATIVE_CALL_I386=ON \
+            -DCECORE_FORCE_FETCHCONTENT=ON \
+            -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build -j"$(nproc)"
+
+      - name: Run regression suite
+        timeout-minutes: 15   # fail fast on a hang instead of burning the whole job
+        run: |
+          ./build/cecore_test
+          ./build/cecore_deep_test
+          ./build/cecore_compatibility_test
+          ./build/table_persistence_integration
+          python3 test/table_json_gate.py build --report build/compatibility-evidence/table-json.json
+          python3 test/ceserver_compatibility_gate.py build --report build/compatibility-evidence/ceserver.json
+          python3 test/gdb_transport_gate.py build --require-qemu --report build/compatibility-evidence/gdb-transport.json
+          python3 test/gdb_gui_gate.py build --require-qemu --report build/compatibility-evidence/gdb-gui.json
+          python3 test/elf_debug_gate.py build --require-i386 --report build/compatibility-evidence/elf-debug.json
+          python3 test/autoasm_module_gate.py build --report build/compatibility-evidence/autoasm-modules.json
+          python3 test/native_syscall_gate.py build --report build/compatibility-evidence/native-syscalls.json
+          python3 test/code_write_gate.py build --output build/compatibility-evidence/code-write.log --report build/compatibility-evidence/code-write.json
+          python3 test/memory_image_gate.py build --output build/compatibility-evidence/memory-image.log --report build/compatibility-evidence/memory-image.json
+          python3 test/native_call_gate.py build --require-i386 --report build/compatibility-evidence/native-injector.json
+          python3 test/mono_compatibility_gate.py build --report build/compatibility-evidence/mono-runtime.json
+          python3 test/mono_compatibility_gate.py build --embedded --report build/compatibility-evidence/mono-embedded.json
+          python3 test/gui_runtime_gate.py build --report build/compatibility-evidence/native-frontends.json
+          for test in gui_debugger_smoke gui_theme_smoke gui_guest_scan_smoke \
+                      gui_structdissect_smoke gui_hexview_smoke gui_disasm_smoke \
+                      gui_search_smoke gui_changeaddr_smoke gui_luaconsole_smoke \
+                      gui_codefinder_smoke gui_lifecycle_smoke gui_update_smoke; do
+            QT_QPA_PLATFORM=offscreen "./build/$test"
+          done
+          python3 test/gui_injection_gate.py build --report build/compatibility-evidence/gui-injection.json
+          python3 test/cli_usability_test.py build/cescan
+
+      # One trainer runner per release, built on Ubuntu 22.04 by the
+      # trainer-runner job, goes into the .deb and the AppImage alike.
+      - name: Take the trainer runner built on an older system
+        uses: actions/download-artifact@v4
+        with:
+          name: trainer-runner
+          path: build
+      - name: Use it in both packages
+        run: |
+          chmod +x build/wolfce-trainer-runner.release
+          # Both packages install this file; rebuilding the tree cannot replace it.
+          cmake -B build -DCECORE_TRAINER_RUNNER="$PWD/build/wolfce-trainer-runner.release"
+
+      - name: Build .deb package
+        run: (cd build && cpack -G DEB)
+
+      - name: Download required Wine compatibility evidence
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wine-*-evidence
+          path: build/compatibility-evidence
+          merge-multiple: true
+
+      - name: Download required ARM64 syscall evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: arm64-syscall-evidence
+          path: build/compatibility-evidence
+
+      - name: Download required ARM32 register evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: arm32-register-evidence
+          path: build/compatibility-evidence/arm32
+
+      - name: Download required x32 kernel evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: x32-kernel-evidence
+          path: build/compatibility-evidence/x32
+
+      - name: Download required ARM64 frontend evidence
+        if: ${{ !env.ACT }}   # native ARM64 only runs on GitHub
+        uses: actions/download-artifact@v4
+        with:
+          name: arm64-frontend-evidence
+          path: build/compatibility-evidence
+
+      - name: Build AppImage
+        run: |
+          # build-appimage.sh fetches linuxdeploy + the Qt plugin + appimagetool
+          # (into build/appimage-tools), bundles Qt libs AND plugins correctly, and
+          # writes build/WolfCE-<version>-x86_64.AppImage. It reuses the build/
+          # above and runs the tools with APPIMAGE_EXTRACT_AND_RUN=1 (no FUSE needed).
+          bash packaging/build-appimage.sh
+          file build/WolfCE-*-x86_64.AppImage
+          # Native Wayland: the platform plugin with its shell integration
+          # and decoration plugins must be inside (qt6-wayland above). The
+          # 2.2.1 AppImage and portable app had X11 only and ran through
+          # XWayland everywhere, because the package was not installed here.
+          (cd build && rm -rf appimage-check && mkdir appimage-check && cd appimage-check &&
+             ../WolfCE-*-x86_64.AppImage --appimage-extract > /dev/null &&
+             ls squashfs-root/usr/plugins/platforms/libqwayland-generic.so \
+                squashfs-root/usr/plugins/platforms/libqxcb.so &&
+             ls squashfs-root/usr/plugins/wayland-shell-integration/*.so \
+                squashfs-root/usr/plugins/wayland-decoration-client/*.so &&
+             cd .. && rm -rf appimage-check)
+
+      # The portable Linux app: the AppImage's files as a folder, packed.
+      - name: Portable app
+        run: bash packaging/make-portable.sh build/WolfCE-*-x86_64.AppImage build
+
+      - name: Take the Arch Linux package
+        uses: actions/download-artifact@v4
+        with:
+          name: arch-package
+          path: build
+
+      - name: Checksums
+        run: |
+          cd build
+          for f in WolfCE-*-x86_64.AppImage wolfce_*_amd64.deb WolfCE-*-x86_64-portable.tar.gz wolf-ce-*-x86_64.pkg.tar.zst; do
+            sha256sum "$f" > "$f.sha256"
+          done
+          # The same runner in both packages, and its checksum on the release page,
+          # so anyone can check that a program trainer starts with Wolf CE's runner.
+          cp wolfce-trainer-runner.release wolfce-trainer-runner
+          mkdir -p runner-check && (cd runner-check && dpkg-deb -x ../wolfce_*_amd64.deb deb &&
+            APPIMAGE_EXTRACT_AND_RUN=1 ../WolfCE-*-x86_64.AppImage --appimage-extract usr/bin/wolfce-trainer-runner > /dev/null)
+          (cd runner-check && mkdir arch portable &&
+            tar --zstd -xf ../wolf-ce-*-x86_64.pkg.tar.zst -C arch usr/bin/wolfce-trainer-runner &&
+            tar -xzf ../WolfCE-*-x86_64-portable.tar.gz -C portable)
+          cmp wolfce-trainer-runner runner-check/deb/usr/bin/wolfce-trainer-runner
+          cmp wolfce-trainer-runner runner-check/squashfs-root/usr/bin/wolfce-trainer-runner
+          cmp wolfce-trainer-runner runner-check/arch/usr/bin/wolfce-trainer-runner
+          cmp wolfce-trainer-runner runner-check/portable/WolfCE-*-x86_64/usr/bin/wolfce-trainer-runner
+          version="$(ls WolfCE-*-x86_64.AppImage | sed 's/WolfCE-\(.*\)-x86_64.AppImage/\1/')"
+          sha256sum wolfce-trainer-runner > "wolfce-trainer-runner-$version.sha256"
+          cat "wolfce-trainer-runner-$version.sha256"
+
+      # Test evidence stays with the workflow run; the release page carries
+      # only what people download.
+      - name: Keep the compatibility evidence with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-compatibility-evidence
+          path: build/compatibility-evidence
+          if-no-files-found: error
+
+      # The release page says what changed: this version's CHANGELOG.md section.
+      - name: Release notes from CHANGELOG.md
+        run: |
+          tag="${RELEASE_TAG#v}"
+          awk -v head="## v$tag" 'index($0, head) == 1 { on = 1; next } on && /^## v/ { exit } on' CHANGELOG.md > build/release-notes.md
+          test -s build/release-notes.md
+
+      # Local runs: tools/ci-local.sh takes these files and uploads them with gh.
+      - name: Hand the release files to tools/ci-local.sh (local runs)
+        if: ${{ env.ACT }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            build/WolfCE-*-x86_64.AppImage
+            build/WolfCE-*-x86_64.AppImage.sha256
+            build/wolfce_*_amd64.deb
+            build/wolfce_*_amd64.deb.sha256
+            build/WolfCE-*-x86_64-portable.tar.gz
+            build/WolfCE-*-x86_64-portable.tar.gz.sha256
+            build/wolf-ce-*-x86_64.pkg.tar.zst
+            build/wolf-ce-*-x86_64.pkg.tar.zst.sha256
+            build/wolfce-trainer-runner-*.sha256
+            build/release-notes.md
+          if-no-files-found: error
+
+      - name: Upload packages to the release
+        if: ${{ !env.ACT }}
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Wolf CE ${{ inputs.tag }}
+          tag_name: ${{ inputs.tag }}
+          body_path: build/release-notes.md
+          files: |
+            build/WolfCE-*-x86_64.AppImage
+            build/WolfCE-*-x86_64.AppImage.sha256
+            build/wolfce_*_amd64.deb
+            build/wolfce_*_amd64.deb.sha256
+            build/WolfCE-*-x86_64-portable.tar.gz
+            build/WolfCE-*-x86_64-portable.tar.gz.sha256
+            build/wolf-ce-*-x86_64.pkg.tar.zst
+            build/wolf-ce-*-x86_64.pkg.tar.zst.sha256
+            build/wolfce-trainer-runner-*.sha256
+          fail_on_unmatched_files: true
+          generate_release_notes: false

@@ -1,0 +1,7 @@
+cheats = 2
+cheat0_desc = "All items"
+cheat0_code = "50000302 0001+8033B21E 0010"
+cheat0_enable = false
+cheat1_desc = "Held: a row"
+cheat1_code = "D009C3E8 0100+50000204 0000+8009C400 03E7"
+cheat1_enable = true

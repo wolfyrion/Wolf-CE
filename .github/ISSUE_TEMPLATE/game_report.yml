@@ -1,0 +1,45 @@
+name: A game report
+description: Tell us that Wolf CE works (or does not) with a game, so the list of checked games grows
+labels: [game report]
+body:
+  - type: input
+    id: game
+    attributes:
+      label: Game, and how it runs
+      placeholder: The Witcher 3, Proton 9
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: Engine, if you know it
+      placeholder: REDengine 3
+  - type: input
+    id: version
+    attributes:
+      label: Wolf CE version
+      placeholder: 2.2.1
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked
+      options:
+        - label: Opening the process and a first scan
+        - label: Changing and freezing a value
+        - label: Find out what writes to an address
+        - label: A table with scripts
+        - label: The engine's class browser (Unity, Unreal, Godot, C++ classes, RE Engine)
+        - label: The game kept running when Wolf CE was closed
+  - type: textarea
+    id: notes
+    attributes:
+      label: What did not work, and anything else worth knowing
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: Single-player, offline. No anti-cheat was running.
+          required: true

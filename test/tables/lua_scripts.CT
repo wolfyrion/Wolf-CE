@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sample table written for Wolf CE's table corpus (MIT, as the project). -->
+<CheatTable CheatEngineTableVersion="45">
+  <CheatEntries>
+    <CheatEntry>
+      <ID>1</ID>
+      <Description>"Open (registers the player base)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>{$lua}
+if syntaxcheck then return end
+[ENABLE]
+local base = getAddressSafe("game.exe")
+if base == nil then error("open the game first") end
+registerSymbol("playerBase", base + 0x123450, true)
+[DISABLE]
+unregisterSymbol("playerBase")
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>2</ID>
+      <Description>"Health"</Description>
+      <VariableType>4 Bytes</VariableType>
+      <Address>playerBase</Address>
+      <Offsets>
+        <Offset>10</Offset>
+        <Offset>3B0</Offset>
+      </Offsets>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>3</ID>
+      <Description>"Refill health"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+{$lua}
+local health = getAddressSafe("[[playerBase]+10]+3B0")
+if health then writeInteger(health, 100) end
+{$asm}
+[DISABLE]
+</AssemblerScript>
+    </CheatEntry>
+  </CheatEntries>
+  <LuaScript>-- Table script: say what to do when the table opens.
+local process = getOpenedProcessID()
+if process == 0 then
+  print("Open game.exe, then activate Open.")
+end
+function wolfSampleHealth()
+  local a = getAddressSafe("[[playerBase]+10]+3B0")
+  return a and readInteger(a)
+end
+</LuaScript>
+</CheatTable>

@@ -1,0 +1,6 @@
+F	health	I	0	LGame$WolfPlayer;
+F	x	F	0	LGame$Entity;
+S	level	I	3
+O	24562286605631490
+V	health	I	100
+V	name	Ljava/lang/String;	"Wolf"

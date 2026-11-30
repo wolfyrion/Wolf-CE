@@ -1,0 +1,769 @@
+#include "gui/theme.hpp"
+#include <cmath>
+#include <QRegularExpression>
+
+#include <QApplication>
+#include <QCoreApplication>
+#include <QPalette>
+#include <QFontInfo>
+#include <QStyleHints>
+#include <QSettings>
+#include <QImage>
+#include <QPainter>
+#include <QStandardPaths>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QTextDocument>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTableView>
+#include <QHeaderView>
+#include <QLineEdit>
+#include <QLabel>
+#include <QEvent>
+#include <memory>
+#include <QPointer>
+#include <QTableWidget>
+#include <vector>
+#include <algorithm>
+
+// A small chevron (up/down) drawn in `color`, cached to a PNG file whose path the
+// QSS references. (Qt's QSS url() loads via QPixmap, which can't read data: URIs,
+// so a real file is required.) Used to give QSpinBox/QComboBox clean arrows:
+// styling those widgets via QSS suppresses the native sub-control arrows, which
+// otherwise render as broken default glyphs.
+static QString arrowFile(const QColor& color, bool up) {
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/arrows";
+    QDir().mkpath(dir);
+    QString path = QString("%1/%2_%3.png").arg(dir, color.name().mid(1), up ? "up" : "dn");
+    if (!QFile::exists(path)) {
+        QImage img(28, 18, QImage::Format_ARGB32);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPen pen(color); pen.setWidthF(3.0);
+        pen.setCapStyle(Qt::RoundCap); pen.setJoinStyle(Qt::RoundJoin);
+        p.setPen(pen);
+        if (up) { p.drawLine(6, 12, 14, 6); p.drawLine(14, 6, 22, 12); }
+        else    { p.drawLine(6, 6, 14, 12); p.drawLine(14, 12, 22, 6); }
+        p.end();
+        img.save(path, "PNG");
+    }
+    return path;
+}
+
+static QString checkFile(const QColor& color, bool partial) {
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/arrows";
+    QDir().mkpath(dir);
+    QString path = QString("%1/%2_%3.png").arg(dir, color.name().mid(1), partial ? "partial" : "check");
+    if (!QFile::exists(path)) {
+        QImage img(28, 28, QImage::Format_ARGB32);
+        img.fill(Qt::transparent);
+        QPainter painter(&img);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPen pen(color, 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        painter.setPen(pen);
+        if (partial) painter.drawLine(7, 14, 21, 14);
+        else { painter.drawLine(6, 14, 12, 20); painter.drawLine(12, 20, 22, 8); }
+        painter.end();
+        img.save(path, "PNG");
+    }
+    return path;
+}
+
+namespace ce::gui {
+
+namespace {
+// QEvent::ApplicationPaletteChange is sent to the application object right
+// where Qt emits the deprecated paletteChanged signal. A filter on qApp sees
+// every event in the application, so one hub fans out to all subscribers.
+class PaletteChangeHub final : public QObject {
+public:
+    static PaletteChangeHub& instance() {
+        static QPointer<PaletteChangeHub> hub;
+        if (!hub) {
+            hub = new PaletteChangeHub(qApp);
+            qApp->installEventFilter(hub);
+        }
+        return *hub;
+    }
+
+    void add(QObject* context, std::function<void()> onChange) {
+        const quint64 id = ++nextId_;
+        entries_.push_back({id, context, std::make_shared<std::function<void()>>(std::move(onChange))});
+        connect(context, &QObject::destroyed, this, [this, id]() {
+            std::erase_if(entries_, [id](const Entry& entry) { return entry.id == id; });
+        });
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange) {
+            // A callback may subscribe or destroy a subscriber; the copies
+            // share each callback, so state kept in a mutable lambda persists.
+            const auto entries = entries_;
+            for (const auto& entry : entries)
+                if (entry.context) (*entry.onChange)();
+        }
+        return false;
+    }
+
+private:
+    using QObject::QObject;
+    struct Entry {
+        quint64 id;
+        QPointer<QObject> context;
+        std::shared_ptr<std::function<void()>> onChange;
+    };
+    std::vector<Entry> entries_;
+    quint64 nextId_ = 0;
+};
+} // namespace
+
+void onApplicationPaletteChange(QObject* context, std::function<void()> onChange) {
+    PaletteChangeHub::instance().add(context, std::move(onChange));
+}
+
+
+static const char* kDarkStyleSheet = R"(
+    QWidget { background-color: #1e1e2e; color: #cdd6f4; }
+    QMainWindow, QDialog { background-color: #1e1e2e; }
+    QMenuBar { background-color: #181825; color: #cdd6f4; }
+    QMenuBar::item { padding: 4px 8px; border-radius: 4px; }
+    QMenuBar::item:selected { background-color: #313244; }
+    QMenu { background-color: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a; padding: 4px; }
+    QMenu::item { padding: 4px 24px 4px 12px; border-radius: 4px; }
+    QMenu::item:selected { background-color: #313244; }
+    QMenu::separator { height: 1px; background: #313244; margin: 4px 8px; }
+    QPushButton, QToolButton { background-color: #313244; color: #cdd6f4; border: 1px solid #45475a;
+                  padding: 5px 12px; border-radius: 5px; }
+    QPushButton:hover, QToolButton:hover { background-color: #3b3d52; border-color: #585b70; }
+    QPushButton:focus, QToolButton:focus { border-color: #89b4fa; }
+    QPushButton:pressed, QToolButton:pressed { background-color: #585b70; }
+    QPushButton:disabled, QToolButton:disabled { color: #7f849c; border-color: #313244; }
+    QPushButton#primaryButton, QToolButton#primaryButton, QPushButton[primary="true"] { background-color: #89b4fa; color: #1e1e2e; border: 1px solid #89b4fa; font-weight: 600; }
+    QPushButton#primaryButton:hover, QToolButton#primaryButton:hover, QPushButton[primary="true"]:hover { background-color: #a6c8ff; border-color: #a6c8ff; }
+    QPushButton#primaryButton:pressed, QToolButton#primaryButton:pressed, QPushButton[primary="true"]:pressed { background-color: #74a0e8; }
+    QPushButton#primaryButton:disabled, QToolButton#primaryButton:disabled, QPushButton[primary="true"]:disabled { background-color: #45475a; border-color: #45475a; color: #b4bacd; }
+    QLineEdit, QSpinBox, QDoubleSpinBox { background-color: #313244; color: #cdd6f4; border: 1px solid #45475a;
+                          padding: 4px 6px; border-radius: 5px; selection-background-color: #585b70; }
+    QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: #89b4fa; }
+    QComboBox { background-color: #313244; color: #cdd6f4; border: 1px solid #45475a;
+                padding: 4px 26px 4px 6px; border-radius: 5px; }
+    QComboBox:focus, QComboBox:on { border-color: #89b4fa; }
+    QComboBox QAbstractItemView { background-color: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a;
+                selection-background-color: #313244; }
+    QComboBox::drop-down { border: none; width: 18px; }
+    QComboBox::down-arrow { image: url("%DOWN_ARROW%"); width: 12px; height: 8px; }
+    QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border;
+        subcontrol-position: top right; width: 17px; border-left: 1px solid #45475a; }
+    QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border;
+        subcontrol-position: bottom right; width: 17px; border-left: 1px solid #45475a; }
+    QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url("%UP_ARROW%"); width: 11px; height: 7px; }
+    QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url("%DOWN_ARROW%"); width: 11px; height: 7px; }
+    QTableView, QListWidget, QTableWidget, QTreeView, QTreeWidget { background-color: #181825; color: #cdd6f4;
+        gridline-color: #313244; selection-background-color: #3a4463; selection-color: #cdd6f4;
+        alternate-background-color: #1e1e2e; border: 1px solid #313244; }
+    QTreeView::item:selected, QTreeWidget::item:selected { background-color: #3a4463; color: #cdd6f4; }
+    QHeaderView::section { background-color: #181825; color: #a6adc8; border: none;
+        border-right: 1px solid #313244; border-bottom: 1px solid #313244; padding: 5px 6px; font-weight: 600; }
+    QSplitter::handle { background-color: #313244; }
+    QGroupBox { color: #a6adc8; border: 1px solid #45475a; border-radius: 6px; margin-top: 10px;
+        padding-top: 10px; font-weight: 600; }
+    QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #89b4fa; }
+    QCheckBox, QRadioButton { color: #cdd6f4; }
+    QLabel { color: #cdd6f4; }
+    QProgressBar { background-color: #313244; border: none; border-radius: 5px; text-align: center; color: #cdd6f4; }
+    QProgressBar::chunk { background-color: #89b4fa; border-radius: 5px; }
+    QToolBar { background-color: #181825; border: none; spacing: 4px; padding: 2px; }
+    QToolButton#qt_toolbar_ext_button { padding: 2px; min-width: 16px; }
+    QTabWidget::pane { border: 1px solid #45475a; border-radius: 6px; }
+    QTabBar::tab { background-color: #181825; color: #a6adc8; padding: 6px 14px; border: 1px solid #45475a;
+        border-bottom: none; border-top-left-radius: 5px; border-top-right-radius: 5px; }
+    QTabBar::tab:selected { background-color: #313244; color: #cdd6f4; }
+    QPlainTextEdit, QTextEdit { background-color: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a;
+        border-radius: 5px; selection-background-color: #585b70; }
+    QStatusBar { background-color: #181825; color: #a6adc8; }
+    QScrollBar:vertical { background: transparent; width: 12px; margin: 0; }
+    QScrollBar::handle:vertical { background: #45475a; border-radius: 6px; min-height: 24px; }
+    QScrollBar::handle:vertical:hover { background: #585b70; }
+    QScrollBar:horizontal { background: transparent; height: 12px; margin: 0; }
+    QScrollBar::handle:horizontal { background: #45475a; border-radius: 6px; min-width: 24px; }
+    QScrollBar::handle:horizontal:hover { background: #585b70; }
+    QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+    QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+    QToolTip { padding: 5px 8px; border: 1px solid %TOOLTIP_BORDER%; background: %TOOLTIP_BG%; color: %TOOLTIP_TEXT%; }
+    QLabel[secondary="true"] { color: %SECONDARY%; background: transparent; }
+    QWidget:disabled { color: %DISABLED%; }
+    QSlider::groove:horizontal { background: #45475a; height: 4px; border-radius: 2px; }
+    QSlider::handle:horizontal { background: #89b4fa; width: 14px; margin: -6px 0; border-radius: 7px; }
+    QSlider::handle:horizontal:hover { background: #b4befe; }
+)";
+
+// Light theme — a clean, modern flat look: a soft cool-grey canvas, white
+// rounded controls with subtle borders, a blue focus/primary accent, and
+// low-contrast table chrome. Keeps CE's familiar layout, just less "Windows 95".
+static const char* kLightStyleSheet = R"(
+    QWidget { background-color: #f4f5f7; color: #1b1f24; }
+    QMainWindow, QDialog { background-color: #f4f5f7; }
+    QMenuBar { background-color: #f4f5f7; color: #1b1f24; }
+    QMenuBar::item { padding: 4px 8px; border-radius: 4px; }
+    QMenuBar::item:selected { background-color: #e4ecfb; }
+    QMenu { background-color: #ffffff; color: #1b1f24; border: 1px solid #d4d7dd; padding: 4px; }
+    QMenu::item { padding: 4px 24px 4px 12px; border-radius: 4px; }
+    QMenu::item:selected { background-color: #e4ecfb; }
+    QMenu::separator { height: 1px; background: #e6e8ec; margin: 4px 8px; }
+    QPushButton, QToolButton { background-color: #ffffff; color: #1b1f24; border: 1px solid #cdd1d9;
+                  padding: 5px 12px; border-radius: 5px; }
+    QPushButton:hover, QToolButton:hover { background-color: #f0f5ff; border-color: #4a7fe0; }
+    QPushButton:focus, QToolButton:focus { border-color: #2f6fed; }
+    QPushButton:pressed, QToolButton:pressed { background-color: #dfeafc; }
+    QPushButton:disabled, QToolButton:disabled { color: #878c96; background-color: #f4f5f7; border-color: #e0e2e7; }
+    QPushButton#primaryButton, QToolButton#primaryButton, QPushButton[primary="true"] { background-color: #2f6fed; color: #ffffff; border: 1px solid #2f6fed; font-weight: 600; }
+    QPushButton#primaryButton:hover, QToolButton#primaryButton:hover, QPushButton[primary="true"]:hover { background-color: #4a7fe0; border-color: #4a7fe0; }
+    QPushButton#primaryButton:pressed, QToolButton#primaryButton:pressed, QPushButton[primary="true"]:pressed { background-color: #2258c9; }
+    QPushButton#primaryButton:disabled, QToolButton#primaryButton:disabled, QPushButton[primary="true"]:disabled { background-color: #c3d3f5; border-color: #c3d3f5; color: #606777; }
+    QLineEdit, QSpinBox, QDoubleSpinBox { background-color: #ffffff; color: #1b1f24; border: 1px solid #cdd1d9;
+                          padding: 4px 6px; border-radius: 5px; selection-background-color: #cfe0fb; }
+    QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: #2f6fed; }
+    QComboBox { background-color: #ffffff; color: #1b1f24; border: 1px solid #cdd1d9;
+                padding: 4px 26px 4px 6px; border-radius: 5px; }
+    QComboBox:focus, QComboBox:on { border-color: #2f6fed; }
+    QComboBox QAbstractItemView { background-color: #ffffff; color: #1b1f24; border: 1px solid #d4d7dd;
+                selection-background-color: #e4ecfb; selection-color: #1b1f24; }
+    QComboBox::drop-down { border: none; width: 18px; }
+    QComboBox::down-arrow { image: url("%DOWN_ARROW%"); width: 12px; height: 8px; }
+    QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-origin: border;
+        subcontrol-position: top right; width: 17px; border-left: 1px solid #cdd1d9; }
+    QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-origin: border;
+        subcontrol-position: bottom right; width: 17px; border-left: 1px solid #cdd1d9; }
+    QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url("%UP_ARROW%"); width: 11px; height: 7px; }
+    QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url("%DOWN_ARROW%"); width: 11px; height: 7px; }
+    QTableView, QListWidget, QTableWidget, QTreeView, QTreeWidget { background-color: #ffffff; color: #1b1f24;
+        gridline-color: #e9ebef; selection-background-color: #dbe8fd; selection-color: #1b1f24;
+        alternate-background-color: #eef1f6; border: 1px solid #e0e2e7; }
+    QTreeView::item:selected, QTreeWidget::item:selected { background-color: #dbe8fd; color: #1b1f24; }
+    QHeaderView::section { background-color: #f0f1f4; color: #4b5563; border: none;
+        border-right: 1px solid #e3e5ea; border-bottom: 1px solid #dfe1e6; padding: 5px 6px; font-weight: 600; }
+    QSplitter::handle { background-color: #e6e8ec; }
+    QGroupBox { color: #4b5563; border: 1px solid #e0e2e7; border-radius: 6px; margin-top: 10px;
+        padding-top: 10px; font-weight: 600; }
+    QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #5f6675; }
+    QCheckBox, QRadioButton, QLabel { color: #1b1f24; }
+    QProgressBar { background-color: #eceef1; border: none; border-radius: 5px; text-align: center; color: #1b1f24; }
+    QProgressBar::chunk { background-color: #2f6fed; border-radius: 5px; }
+    QToolBar { background-color: #f4f5f7; border: none; spacing: 4px; padding: 2px; }
+    QToolButton#qt_toolbar_ext_button { padding: 2px; min-width: 16px; }
+    QTabWidget::pane { border: 1px solid #e0e2e7; border-radius: 6px; }
+    QTabBar::tab { background-color: #eceef1; color: #4b5563; padding: 6px 14px; border: 1px solid #e0e2e7;
+        border-bottom: none; border-top-left-radius: 5px; border-top-right-radius: 5px; }
+    QTabBar::tab:selected { background-color: #ffffff; color: #1b1f24; }
+    QPlainTextEdit, QTextEdit { background-color: #ffffff; color: #1b1f24; border: 1px solid #e0e2e7;
+        border-radius: 5px; selection-background-color: #cfe0fb; }
+    QStatusBar { background-color: #f0f1f4; color: #4b5563; }
+    QScrollBar:vertical { background: transparent; width: 12px; margin: 0; }
+    QScrollBar::handle:vertical { background: #c4c8d0; border-radius: 6px; min-height: 24px; }
+    QScrollBar::handle:vertical:hover { background: #a6abb5; }
+    QScrollBar:horizontal { background: transparent; height: 12px; margin: 0; }
+    QScrollBar::handle:horizontal { background: #c4c8d0; border-radius: 6px; min-width: 24px; }
+    QScrollBar::handle:horizontal:hover { background: #a6abb5; }
+    QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+    QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+    QToolTip { padding: 5px 8px; border: 1px solid %TOOLTIP_BORDER%; background: %TOOLTIP_BG%; color: %TOOLTIP_TEXT%; }
+    QLabel[secondary="true"] { color: %SECONDARY%; background: transparent; }
+    QWidget:disabled { color: %DISABLED%; }
+    QSlider::groove:horizontal { background: #d4d7dd; height: 4px; border-radius: 2px; }
+    QSlider::handle:horizontal { background: #2f6fed; width: 14px; margin: -6px 0; border-radius: 7px; }
+    QSlider::handle:horizontal:hover { background: #4a7fe0; }
+)";
+
+// The dark themes other than blue: the dark sheet with its colours swapped.
+// tools/check-contrast.py reads these tables (k<Name>Map) and the accents.
+using ColorMap = std::pair<const char*, const char*>;
+static const ColorMap kCrimsonMap[] = {
+    {"#1e1e2e", "#1c1014"}, {"#181825", "#150b0f"}, {"#11111b", "#0f0709"},
+    {"#313244", "#33191f"}, {"#45475a", "#4d2630"}, {"#585b70", "#6b3540"},
+    {"#3b3d52", "#40202a"}, {"#89b4fa", "#e8405a"}, {"#a6c8ff", "#ff5c74"},
+    {"#74a0e8", "#b8233d"}, {"#3a4463", "#5c1a2a"}, {"#cdd6f4", "#f3e3e6"},
+    {"#a6adc8", "#cfb2b8"}, {"#9399b2", "#a88890"}, {"#b4bacd", "#d8c0c5"},
+    {"#cba6f7", "#ff8fa3"}, {"#7f849c", "#9a6a74"},
+};
+// Midnight: neutral near-black surfaces, for dark rooms and OLED screens.
+static const ColorMap kMidnightMap[] = {
+    {"#1e1e2e", "#101114"}, {"#181825", "#0b0c0e"}, {"#11111b", "#070809"},
+    {"#313244", "#22252b"}, {"#45475a", "#353941"}, {"#585b70", "#4a4f5a"},
+    {"#3b3d52", "#2a2e36"}, {"#89b4fa", "#7aa8ff"}, {"#a6c8ff", "#a3c3ff"},
+    {"#74a0e8", "#5b8de6"}, {"#3a4463", "#243656"}, {"#cdd6f4", "#e6e8ec"},
+    {"#a6adc8", "#b3b8c2"}, {"#9399b2", "#8f95a1"}, {"#b4bacd", "#c2c6cf"},
+    {"#cba6f7", "#c4a7ff"}, {"#7f849c", "#7a808c"},
+};
+// Forest: green on green-black.
+static const ColorMap kForestMap[] = {
+    {"#1e1e2e", "#141a16"}, {"#181825", "#0f1411"}, {"#11111b", "#0a0e0b"},
+    {"#313244", "#223028"}, {"#45475a", "#33473b"}, {"#585b70", "#476152"},
+    {"#3b3d52", "#2a3b31"}, {"#89b4fa", "#6fd08c"}, {"#a6c8ff", "#93e3ab"},
+    {"#74a0e8", "#4fae6c"}, {"#3a4463", "#1f4a30"}, {"#cdd6f4", "#e3efe6"},
+    {"#a6adc8", "#b2c7b8"}, {"#9399b2", "#8ea596"}, {"#b4bacd", "#c0d2c5"},
+    {"#cba6f7", "#a8e6c0"}, {"#7f849c", "#74897b"},
+};
+
+// The accents of Settings > Display: the colour in a dark theme (dark text on
+// it) and in the light theme (white text on it).
+struct AccentDef { const char* name; const char* dark; const char* light; };
+static const AccentDef kAccents[] = {
+    {"red", "#ee5a70", "#c8283f"},
+    {"blue", "#89b4fa", "#2f6fed"},
+    {"green", "#6fd08c", "#1f7a3d"},
+    {"purple", "#b99cff", "#7c3aed"},
+    {"amber", "#f0b25a", "#a35a00"},
+    {"teal", "#5fd1c4", "#0f766e"},
+    {"pink", "#f58cc0", "#c02a78"},
+};
+
+// a moved toward b by t (0 to 1), per channel, halves rounded up (the
+// contrast check computes the same).
+static QString mixColor(const QString& a, const QString& b, double t) {
+    const QColor ca(a), cb(b);
+    auto channel = [t](int x, int y) { return (int)std::floor(x + (y - x) * t + 0.5); };
+    return QColor(channel(ca.red(), cb.red()), channel(ca.green(), cb.green()), channel(ca.blue(), cb.blue())).name();
+}
+
+QStringList accentNames() {
+    QStringList names;
+    for (const auto& a : kAccents) names << QString::fromLatin1(a.name);
+    return names;
+}
+
+QColor accentColor(const QString& name, bool dark) {
+    for (const auto& a : kAccents)
+        if (name == QLatin1String(a.name)) return QColor(QLatin1String(dark ? a.dark : a.light));
+    return {};
+}
+
+QString darkVariant() {
+    QSettings s;
+    const QString variant = s.value(kThemeVariantKey).toString();
+    if (variant == "midnight" || variant == "forest" || variant == "blue" || variant == "crimson") return variant;
+    return s.value(kCrimsonThemeKey, true).toBool() ? "crimson" : "blue";
+}
+
+bool isDarkTheme() {
+    // Custom-painted widgets follow the applied theme, even when it is previewed
+    // without writing preferences (or the desktop palette differs from it).
+    if (qApp && qApp->property("ceDarkTheme").isValid())
+        return qApp->property("ceDarkTheme").toBool();
+    QSettings s;
+    if (s.contains(kDarkThemeKey))
+        return s.value(kDarkThemeKey).toBool();
+    // No explicit choice yet (first launch): follow the desktop. Qt maps the
+    // system palette on Linux, so a dark default window colour means dark mode.
+    // (Qt 6.4 has no QStyleHints::colorScheme(); this palette check is the
+    // dependency-free equivalent. The Settings toggle stores an explicit choice
+    // that wins here afterwards.)
+    if (auto* app = qApp) {
+        // main() stores the desktop preference it detected (portal color-scheme).
+        if (app->property("ceSystemDarkTheme").isValid()) return app->property("ceSystemDarkTheme").toBool();
+        return app->palette().color(QPalette::Window).lightness() < 128;
+    }
+    return false;
+}
+
+void applyTheme(bool dark) {
+    auto* app = qApp;
+    if (!app) return;
+    if (!app->property("ceSystemDarkTheme").isValid())
+        app->setProperty("ceSystemDarkTheme", app->palette().color(QPalette::Window).lightness() < 128);
+    QString qss = QString::fromLatin1(dark ? kDarkStyleSheet : kLightStyleSheet);
+    // Substitute the spinbox/combo arrow glyphs, drawn in a colour that reads on
+    // this theme's control background.
+    const QColor arrow = dark ? QColor(0xa6, 0xad, 0xc8) : QColor(0x4b, 0x55, 0x63);
+    qss.replace(QStringLiteral("%DOWN_ARROW%"), arrowFile(arrow, /*up=*/false));
+    qss.replace(QStringLiteral("%UP_ARROW%"),   arrowFile(arrow, /*up=*/true));
+    qss.replace("%TOOLTIP_BORDER%", dark ? "#585b70" : "#cdd1d9");
+    qss.replace("%TOOLTIP_BG%", dark ? "#313244" : "#ffffff");
+    qss.replace("%TOOLTIP_TEXT%", dark ? "#cdd6f4" : "#1b1f24");
+    qss.replace("%SECONDARY%", dark ? "#a6adc8" : "#606777");
+    qss.replace("%DISABLED%", dark ? "#9399b2" : "#737985");
+    qss += QString(R"(
+        QCheckBox::indicator, QAbstractItemView::indicator { width: 13px; height: 13px;
+            border: 1px solid %1; border-radius: 2px; background: %2; }
+        QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {
+            background: %3; border-color: %3; image: url("%4"); }
+        QCheckBox::indicator:indeterminate, QAbstractItemView::indicator:indeterminate {
+            background: %3; border-color: %3; image: url("%5"); }
+        QCheckBox::indicator:disabled, QAbstractItemView::indicator:disabled { border-color: %6; }
+    )").arg(dark ? "#9399b2" : "#737985", dark ? "#181825" : "#ffffff",
+            dark ? "#89b4fa" : "#2f6fed",
+            checkFile(dark ? QColor("#1e1e2e") : QColor("#ffffff"), false),
+            checkFile(dark ? QColor("#1e1e2e") : QColor("#ffffff"), true),
+            dark ? "#585b70" : "#b5bac4");
+    // Rules shared by both themes. Item views show the current row through the
+    // selection colour, so the style's dotted focus frame around one cell is noise.
+    // A drop-down tool button gets the same chevron as a combo box, drawn inside
+    // padding reserved for it (the default indicator overlapped the frame).
+    qss += QString(R"(
+        QAbstractItemView { outline: 0; }
+        QTableView::item { padding: 0px 5px; }
+        QListView::item { padding: 3px 6px; }
+        QListView::item:selected { background: palette(highlight); color: palette(highlighted-text); }
+        QListView::item:hover:!selected { background: palette(alternate-base); }
+        QAbstractScrollArea::corner { background: transparent; border: none; }
+        QHeaderView::section:vertical { padding: 0 6px; }
+        QToolBar { padding: 4px; spacing: 6px; }
+        QToolBar::separator { background: %2; width: 1px; margin: 4px 4px; }
+        QToolButton[popupMode="2"] { padding-right: 24px; }
+        QToolButton::menu-indicator { image: url("%1"); subcontrol-origin: padding;
+            subcontrol-position: center right; right: 8px; width: 10px; height: 7px; }
+        QToolButton::menu-indicator:pressed, QToolButton::menu-indicator:open { top: 0; left: 0; }
+        QLabel#pageTitle { font-size: %3pt; font-weight: 600; background: transparent; }
+        QFrame#hairline { background: %2; border: none; max-height: 1px; min-height: 1px; }
+    )").arg(arrowFile(arrow, /*up=*/false), dark ? "#313244" : "#e0e2e7")
+       // Titles follow the interface font (which honours the desktop's text scaling).
+       .arg(QString::number(std::max(10.0, QApplication::font().pointSizeF() * 1.2), 'f', 1));
+    // Data tables take the Settings > Display monospace font through the sheet:
+    // a font set with setFont() is dropped when Qt's stylesheet engine re-polishes
+    // a reparented widget, a stylesheet font is not.
+    {
+        const QFont mono = monospaceFont(-1);
+        qss += QString("\n        QAbstractItemView[monospace=\"true\"] { font-family: \"%1\"; font-size: %2pt; }\n")
+                   .arg(mono.family()).arg(mono.pointSize());
+    }
+    app->setProperty("ceDarkTheme", dark);
+    QPalette palette;
+    const QColor text = dark ? QColor("#cdd6f4") : QColor("#1b1f24");
+    palette.setColor(QPalette::Window, dark ? QColor("#1e1e2e") : QColor("#f4f5f7"));
+    palette.setColor(QPalette::WindowText, text);
+    palette.setColor(QPalette::Text, text);
+    palette.setColor(QPalette::Base, dark ? QColor("#181825") : QColor("#ffffff"));
+    palette.setColor(QPalette::AlternateBase, dark ? QColor("#1e1e2e") : QColor("#eef1f6"));
+    palette.setColor(QPalette::Button, dark ? QColor("#313244") : QColor("#ffffff"));
+    palette.setColor(QPalette::ButtonText, text);
+    palette.setColor(QPalette::Highlight, dark ? QColor("#3a4463") : QColor("#dbe8fd"));
+    palette.setColor(QPalette::HighlightedText, text);
+    palette.setColor(QPalette::ToolTipBase, dark ? QColor("#313244") : QColor("#ffffff"));
+    palette.setColor(QPalette::ToolTipText, text);
+    palette.setColor(QPalette::PlaceholderText, dark ? QColor("#a6adc8") : QColor("#6b7280"));
+    // Links in rich text (help viewer, About) in the theme's accent, not Qt's #0000ff.
+    palette.setColor(QPalette::Link, dark ? QColor("#89b4fa") : QColor("#2f6fed"));
+    palette.setColor(QPalette::LinkVisited, dark ? QColor("#cba6f7") : QColor("#7c3aed"));
+    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
+        palette.setColor(QPalette::Disabled, role, dark ? QColor("#9399b2") : QColor("#737985"));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    // Window frames drawn by Qt (the Adwaita title bar on GNOME Wayland) and the
+    // platform's own dialogs follow the application color scheme, so a light
+    // window doesn't get a dark title bar or the other way round.
+    app->styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+#endif
+    // The dark variant, then the accent: colours of the sheet and the palette swapped.
+    std::vector<std::pair<QString, QString>> swaps;
+    const QString variant = dark ? darkVariant() : QString();
+    auto addMap = [&swaps](const ColorMap* map, size_t n) {
+        for (size_t i = 0; i < n; ++i) swaps.emplace_back(QLatin1String(map[i].first), QLatin1String(map[i].second));
+    };
+    if (variant == "crimson") addMap(kCrimsonMap, std::size(kCrimsonMap));
+    else if (variant == "midnight") addMap(kMidnightMap, std::size(kMidnightMap));
+    else if (variant == "forest") addMap(kForestMap, std::size(kForestMap));
+    auto swapped = [&swaps](const QString& color) {
+        for (const auto& [from, to] : swaps) if (color.compare(from, Qt::CaseInsensitive) == 0) return to;
+        return color;
+    };
+    const QString accentName = QSettings().value(kAccentKey).toString();
+    if (const QColor chosen = accentColor(accentName, dark); chosen.isValid()) {
+        const QString accent = chosen.name();
+        std::vector<std::pair<QString, QString>> accentSwaps;
+        if (dark) {
+            const QString window = swapped("#1e1e2e");
+            accentSwaps = {{swapped("#89b4fa"), accent}, {swapped("#a6c8ff"), mixColor(accent, "#ffffff", 0.25)},
+                           {swapped("#74a0e8"), mixColor(accent, "#000000", 0.2)}, {swapped("#3a4463"), mixColor(accent, window, 0.7)}};
+        } else {
+            accentSwaps = {{"#2f6fed", accent}, {"#4a7fe0", mixColor(accent, "#ffffff", 0.15)}, {"#2258c9", mixColor(accent, "#000000", 0.15)},
+                           {"#dbe8fd", mixColor(accent, "#ffffff", 0.83)}, {"#e4ecfb", mixColor(accent, "#ffffff", 0.87)},
+                           {"#cfe0fb", mixColor(accent, "#ffffff", 0.78)}, {"#f0f5ff", mixColor(accent, "#ffffff", 0.93)},
+                           {"#dfeafc", mixColor(accent, "#ffffff", 0.85)}, {"#c3d3f5", mixColor(accent, "#ffffff", 0.72)}};
+        }
+        // One pass over the sheet's own colours: a colour swapped to another's source is not swapped again.
+        if (swaps.empty()) swaps = accentSwaps;
+        else {
+            for (auto& [from, to] : swaps)
+                for (const auto& [accentFrom, accentTo] : accentSwaps)
+                    if (to.compare(accentFrom, Qt::CaseInsensitive) == 0) { to = accentTo; break; }
+        }
+    }
+    if (!swaps.empty()) {
+        static const QRegularExpression hex("#[0-9a-fA-F]{6}\\b");
+        QString out;
+        out.reserve(qss.size());
+        qsizetype last = 0;
+        for (auto it = hex.globalMatch(qss); it.hasNext();) {
+            const auto m = it.next();
+            out += QStringView(qss).mid(last, m.capturedStart() - last);
+            out += swapped(m.captured());
+            last = m.capturedEnd();
+        }
+        out += QStringView(qss).mid(last);
+        qss = out;
+        for (int group = 0; group < QPalette::NColorGroups; ++group)
+            for (int role = 0; role < QPalette::NColorRoles; ++role) {
+                const auto g = QPalette::ColorGroup(group);
+                const auto r = QPalette::ColorRole(role);
+                // Brushes never set here stay the default ones.
+                if (!palette.isBrushSet(g, r)) continue;
+                const QString name = palette.color(g, r).name();
+                if (const QString to = swapped(name); to != name) palette.setColor(g, r, QColor(to));
+            }
+    }
+    app->setProperty("ceCrimsonTheme", variant == "crimson");
+    app->setStyleSheet(qss);
+    app->setPalette(palette);
+}
+
+QPixmap splashPixmap(qreal ratio) {
+    const QSize size(540, 200);
+    QPixmap pm(size * ratio);
+    pm.setDevicePixelRatio(ratio);
+    const QPalette pal = qApp->palette();
+    const QColor window = pal.color(QPalette::Base), text = pal.color(QPalette::WindowText);
+    const QColor accent = pal.color(QPalette::Link), dim = pal.color(QPalette::PlaceholderText);
+    pm.fill(window);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    // The accent along the bottom edge, and a hairline frame.
+    p.fillRect(QRectF(0, size.height() - 4, size.width(), 4), accent);
+    p.setPen(QPen(pal.color(QPalette::Button), 1));
+    p.drawRect(QRectF(0.5, 0.5, size.width() - 1, size.height() - 1));
+    const QPixmap logo(QStringLiteral(":/icon.png"));
+    if (!logo.isNull()) p.drawPixmap(QRectF(36, 44, 108, 108), logo, QRectF(logo.rect()));
+    QFont title = QApplication::font();
+    title.setPointSizeF(title.pointSizeF() * 2.4);
+    title.setWeight(QFont::DemiBold);
+    p.setFont(title);
+    p.setPen(text);
+    p.drawText(QRectF(172, 52, 350, 48), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Wolf CE"));
+    QFont small = QApplication::font();
+    p.setFont(small);
+    p.setPen(dim);
+    p.drawText(QRectF(174, 102, 350, 22), Qt::AlignLeft | Qt::AlignVCenter,
+               QCoreApplication::translate("Splash", "Version %1").arg(QStringLiteral(CECORE_VERSION)));
+    p.drawText(QRectF(174, 126, 350, 22), Qt::AlignLeft | Qt::AlignVCenter,
+               QCoreApplication::translate("Splash", "Memory scanner, debugger and trainer for Linux"));
+    return pm;
+}
+
+bool isCrimsonTheme() { return darkVariant() == "crimson"; }
+
+void applyStoredTheme() {
+    QSettings settings;
+    bool systemDark = qApp && (qApp->property("ceSystemDarkTheme").isValid()
+        ? qApp->property("ceSystemDarkTheme").toBool()
+        : qApp->palette().color(QPalette::Window).lightness() < 128);
+    applyTheme(settings.value(kDarkThemeKey, systemDark).toBool());
+}
+
+EditorPalette editorPalette() {
+    if (isDarkTheme()) {
+        // Catppuccin Mocha (pastels on a dark base), matching the disassembler.
+        return EditorPalette{
+            .background = QColor(0x1e, 0x1e, 0x2e), .text = QColor(0xcd, 0xd6, 0xf4),
+            .dim = QColor(0xa6, 0xad, 0xc8),
+            .comment = QColor(0x93, 0x99, 0xb2), .directive = QColor(0xf9, 0xe2, 0xaf),
+            .keyword = QColor(0xcb, 0xa6, 0xf7), .reg = QColor(0x89, 0xdc, 0xeb),
+            .number = QColor(0xfa, 0xb3, 0x87), .label = QColor(0xa6, 0xe3, 0xa1),
+            .string = QColor(0xa6, 0xe3, 0xa1),
+            .error = QColor(0xf3, 0x8b, 0xa8), .success = QColor(0xa6, 0xe3, 0xa1),
+            .canvas = QColor(0x31, 0x32, 0x44), .canvasBorder = QColor(0x6c, 0x70, 0x86),
+        };
+    }
+    // Catppuccin Latte equivalents: dark, saturated ink on a white base so every
+    // token stays legible on a light editor.
+    return EditorPalette{
+        .background = QColor(0xff, 0xff, 0xff), .text = QColor(0x00, 0x00, 0x00),
+        .dim = QColor(0x60, 0x67, 0x77),
+        .comment = QColor(0x60, 0x67, 0x77), .directive = QColor(0x8a, 0x58, 0x00),
+        .keyword = QColor(0x88, 0x39, 0xef), .reg = QColor(0x00, 0x68, 0x96),
+        .number = QColor(0xa8, 0x40, 0x00), .label = QColor(0x25, 0x70, 0x20),
+        .string = QColor(0x25, 0x70, 0x20),
+        .error = QColor(0xd2, 0x0f, 0x39), .success = QColor(0x2e, 0x7d, 0x32),
+        .canvas = QColor(0xf5, 0xf5, 0xf5), .canvasBorder = QColor(0xb0, 0xb0, 0xb0),
+    };
+}
+
+void recolorConsole(QTextDocument* document, const EditorPalette& previous, const EditorPalette& current) {
+    struct Span { int position, length; QColor color; };
+    std::vector<Span> spans;
+    for (auto block = document->begin(); block.isValid(); block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            auto fragment = it.fragment();
+            if (!fragment.isValid()) continue;
+            auto format = fragment.charFormat();
+            if (!format.hasProperty(QTextFormat::ForegroundBrush)) continue;
+            QColor old = format.foreground().color();
+            QColor replacement;
+            if (old == previous.text) replacement = current.text;
+            else if (old == previous.dim) replacement = current.dim;
+            else if (old == previous.success) replacement = current.success;
+            else if (old == previous.error) replacement = current.error;
+            if (replacement.isValid()) spans.push_back({fragment.position(), fragment.length(), replacement});
+        }
+    }
+    QTextCursor cursor(document);
+    for (const auto& span : spans) {
+        cursor.setPosition(span.position);
+        cursor.setPosition(span.position + span.length, QTextCursor::KeepAnchor);
+        QTextCharFormat format;
+        format.setForeground(span.color);
+        cursor.mergeCharFormat(format);
+    }
+}
+
+void tabInReadingOrder(QWidget* root) {
+    if (!root) return;
+    QList<QWidget*> controls;
+    for (QWidget* w : root->findChildren<QWidget*>())
+        if ((w->focusPolicy() & Qt::TabFocus) && w->isVisibleTo(root) && !w->focusProxy()) controls << w;
+    std::stable_sort(controls.begin(), controls.end(), [root](QWidget* a, QWidget* b) {
+        const QPoint pa = a->mapTo(root, QPoint(0, 0)), pb = b->mapTo(root, QPoint(0, 0));
+        // Controls within half a row of each other are on the same line.
+        if (std::abs(pa.y() - pb.y()) > a->fontMetrics().height() / 2) return pa.y() < pb.y();
+        return pa.x() < pb.x();
+    });
+    for (int i = 1; i < controls.size(); ++i) QWidget::setTabOrder(controls[i - 1], controls[i]);
+}
+
+QString defaultMonospaceFamily() {
+    // Resolve the generic "monospace" through fontconfig (Adwaita Mono, Noto Sans
+    // Mono...). Not QFontDatabase::systemFont(FixedFont): asking the GTK platform
+    // theme for its fonts before applyTheme changes the color scheme made Qt
+    // re-resolve combo boxes, line edits and group boxes to the fixed font.
+    QFont probe(QStringLiteral("monospace"));
+    probe.setStyleHint(QFont::TypeWriter);
+    const QString family = QFontInfo(probe).family();
+    return family.isEmpty() ? QStringLiteral("Monospace") : family;
+}
+
+int defaultMonospaceSize() {
+    const int size = QApplication::font().pointSize();
+    return size > 0 ? std::clamp(size, 8, 16) : 10;
+}
+
+QFont monospaceFont(int delta) {
+    QSettings s;
+    QFont font(s.value("display/fontFamily", defaultMonospaceFamily()).toString());
+    font.setStyleHint(QFont::Monospace);
+    font.setPointSize(std::max(6, s.value("display/fontSize", defaultMonospaceSize()).toInt() + delta));
+    return font;
+}
+
+void styleDataTable(QTableView* table, bool monospace) {
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setAlternatingRowColors(true);
+    table->setTextElideMode(Qt::ElideMiddle);
+    table->setWordWrap(false);
+    table->setShowGrid(false);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setHighlightSections(false);
+    table->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    // The font itself comes from the application sheet (see applyTheme).
+    table->setProperty("monospace", monospace);
+    // Rows sized to the font rather than the style's roomy default.
+    table->verticalHeader()->setDefaultSectionSize(
+        QFontMetrics(monospace ? monospaceFont(-1) : table->font()).height() + 8);
+}
+
+namespace {
+// Keeps the hint label covering the viewport and visible only while empty.
+class EmptyHintFilter : public QObject {
+public:
+    EmptyHintFilter(QAbstractItemView* view, QLabel* label) : QObject(view), view_(view), label_(label) {}
+    void update() {
+        // A model signal can arrive while the view is being destroyed, when it
+        // is no longer a QAbstractItemView: qobject_cast says so, a cast would
+        // not (UBSan: "downcast of address ... not of type QAbstractItemView").
+        auto* view = qobject_cast<QAbstractItemView*>(view_.data());
+        if (!view || !label_) return;
+        auto* model = view->model();
+        label_->setGeometry(view->viewport()->rect().adjusted(16, 16, -16, -16));
+        label_->setVisible(!model || model->rowCount() == 0);
+    }
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() == QEvent::Resize || event->type() == QEvent::Show) update();
+        return QObject::eventFilter(watched, event);
+    }
+private:
+    QPointer<QWidget> view_;
+    QPointer<QLabel> label_;
+};
+} // namespace
+
+void setEmptyHint(QAbstractItemView* view, const QString& text) {
+    auto* label = new QLabel(text, view->viewport());
+    label->setAlignment(Qt::AlignCenter);
+    label->setWordWrap(true);
+    label->setProperty("secondary", true);
+    label->setAttribute(Qt::WA_TransparentForMouseEvents);
+    auto* filter = new EmptyHintFilter(view, label);
+    view->viewport()->installEventFilter(filter);
+    if (auto* model = view->model()) {
+        auto refresh = [filter]() { filter->update(); };
+        QObject::connect(model, &QAbstractItemModel::rowsInserted, filter, refresh);
+        QObject::connect(model, &QAbstractItemModel::rowsRemoved, filter, refresh);
+        QObject::connect(model, &QAbstractItemModel::modelReset, filter, refresh);
+        QObject::connect(model, &QAbstractItemModel::layoutChanged, filter, refresh);
+    }
+    filter->update();
+}
+
+QLineEdit* makeTableFilter(QTableWidget* table, const QString& placeholder) {
+    auto* filter = new QLineEdit;
+    filter->setPlaceholderText(placeholder);
+    filter->setClearButtonEnabled(true);
+    QObject::connect(filter, &QLineEdit::textChanged, table, [table](const QString& text) {
+        const QString needle = text.trimmed();
+        for (int row = 0; row < table->rowCount(); ++row) {
+            bool match = needle.isEmpty();
+            for (int column = 0; !match && column < table->columnCount(); ++column)
+                if (auto* item = table->item(row, column))
+                    match = item->text().contains(needle, Qt::CaseInsensitive);
+            table->setRowHidden(row, !match);
+        }
+    });
+    return filter;
+}
+
+QString threadName(int pid, int tid) {
+    if (pid <= 0) return {};
+    QFile comm(QString("/proc/%1/task/%2/comm").arg(pid).arg(tid));
+    QString name;
+    if (comm.open(QIODevice::ReadOnly)) name = QString::fromUtf8(comm.readAll()).trimmed();
+    if (tid == pid && name.size() == 15) {
+        const QString exe = QFileInfo(QFile::symLinkTarget(QString("/proc/%1/exe").arg(pid))).fileName();
+        if (exe.size() > name.size() && exe.startsWith(name)) name = exe;
+    }
+    return name;
+}
+
+QString threadLabel(int pid, int tid) {
+    if (pid <= 0) return QString::number(tid);
+    const QString name = threadName(pid, tid);
+    if (tid == pid)
+        return name.isEmpty() ? QCoreApplication::translate("Theme", "%1  (main)").arg(tid)
+                              : QCoreApplication::translate("Theme", "%1  %2 (main)").arg(tid).arg(name);
+    return name.isEmpty() ? QString::number(tid) : QString("%1  %2").arg(tid).arg(name);
+}
+
+QString formatByteSize(unsigned long long bytes) {
+    static const char* units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+    double value = static_cast<double>(bytes);
+    int unit = 0;
+    while (value >= 1024.0 && unit < 4) { value /= 1024.0; ++unit; }
+    if (unit == 0) return QString("%1 B").arg(bytes);
+    // Whole numbers read cleaner ("4 KiB", not "4.0 KiB").
+    if (value == static_cast<double>(static_cast<unsigned long long>(value)))
+        return QString("%1 %2").arg(static_cast<unsigned long long>(value)).arg(units[unit]);
+    return QString("%1 %2").arg(value, 0, 'f', value < 10 ? 1 : 0).arg(units[unit]);
+}
+
+} // namespace ce::gui

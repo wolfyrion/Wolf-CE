@@ -1,0 +1,5 @@
+READ 7f0000001000 40
+OK {"handle":1,"name":"fixture","fields":[{"name":"Health","offset":12}]}
+ERR not a .NET object
+READ 10 4000001
+OK [1,2,3]

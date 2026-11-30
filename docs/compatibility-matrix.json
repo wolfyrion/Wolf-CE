@@ -1,0 +1,1787 @@
+{
+ "schema": 1,
+ "note": "Source of truth for the coverage matrix; render with tools/coverage_matrix.py --write. Seeded 2026-10-12 from existing gates.",
+ "capabilities": [
+  {
+   "id": "C1",
+   "name": "Attach and identify"
+  },
+  {
+   "id": "C2",
+   "name": "Read/write typed values, freeze"
+  },
+  {
+   "id": "C3",
+   "name": "Value scan"
+  },
+  {
+   "id": "C4",
+   "name": "Pointer scan and rescan"
+  },
+  {
+   "id": "C5",
+   "name": "Disassemble and assemble"
+  },
+  {
+   "id": "C6",
+   "name": "Allocate, inject, undo"
+  },
+  {
+   "id": "C7",
+   "name": "Native call"
+  },
+  {
+   "id": "C8",
+   "name": "Find what writes/accesses"
+  },
+  {
+   "id": "C9",
+   "name": "Debugger"
+  },
+  {
+   "id": "C10",
+   "name": "GUI, CLI and Lua frontends"
+  }
+ ],
+ "targets": [
+  {
+   "id": "native-x86-64",
+   "group": "Native Linux",
+   "name": "x86-64 glibc",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "native_syscall_gate SYSCALL_TARGET; elf_debug_gate debuglink symbols; gui_runtime_gate app+cescan info+Lua getTargetInfo"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "cecore_test test_write_memory; cli_usability read/write/freeze+bad-write unchanged; gui_lifecycle freeze; Lua writeValue"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "scan_test(root); cecore_test scans on forked child; cli_usability scan first/next+bad opts; gui_lifecycle allTypeGuiScan; Lua memscan"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate: cescan pointerscan and Lua pointerScan find the static path; gui_pointerscan_smoke: GUI scan, rescan keeps the paths, a rescan to another address drops them, saved maps compared"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "cecore_test test_autoassembler_*(pid); cli_usability asm/autoasm; gui_injection_gate editor; gui_register_smoke Lua disassemble"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "autoasm_module_gate compatibility_integration inject/disable; gui_injection_gate conflict/repair; cli autoasm --disable-after"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate: Lua executeCode/injectLibrary, cescan call (getpid) and inject (real libm), GUI Process > Inject Library loads libm; refusals: syscall-parked program, missing library, unknown function, GUI missing file"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate: cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer; cecore_test watchpoints"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate --gui --ceserver (local, 2026-11-25; dynamic glibc 64-bit and 32-bit, static musl and glibc, Go): cescan trace single-steps the program from its writer and cescan break stops there with its registers, Lua breakAndTrace and findWhatWrites, the GUI debugger window stops at the writer; failure: an unmapped address is refused and a trace no thread reaches ends with its reason; restore: the program's interrupted call completes; also native_syscall_gate DEBUG_SESSION/TRACE/DEBUG_RECOVERY, gui_debugger_smoke, gui_register_smoke"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "GUI gui_runtime_gate/gui_lifecycle/gui_injection; CLI cli_usability_test; Lua cescan lua + gui_luaconsole"
+    }
+   }
+  },
+  {
+   "id": "native-i386",
+   "group": "Native Linux",
+   "name": "i386",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic glibc -m32, locally and in local CI 2026-11-23): cescan info names the ABI, symbols and module; Lua openProcess and getTargetInfo (live, local); the GUI main window attaches and scans; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate on dynamic glibc -m32: cescan write/read observed by the program, Lua writeInteger/readInteger, GUI address-list edit writes the target; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate on dynamic glibc -m32: cescan first/next scans, Lua createMemScan firstScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic glibc -m32, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic glibc -m32, locally and in local CI 2026-11-23): a hook script with process symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic glibc -m32, locally and in local CI 2026-11-23): a code cave hook changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate on dynamic glibc -m32 (locally and local CI 2026-11-23): Lua executeCode, injectLibrary, createRemoteThread and a shared block; cescan call (getpid) and inject (real libm); GUI Process > Inject Library loads libm; refusals: syscall-parked program, missing library, unknown function, GUI missing file"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate on dynamic glibc -m32 (locally and local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic glibc -m32, locally and in local CI 2026-11-23): cescan lua debug_setBreakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer when the program calls it and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every working capability of this row (C1 to C9, except a blocked native call) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "native-x32",
+   "group": "Native Linux",
+   "name": "x32",
+   "cells": {
+    "C1": {
+     "state": "B",
+     "evidence": "x32_vm_gate debug suite SYSCALL_TARGET abi=Linux x32 width=4 (Linux 6.1 guest)"
+    },
+    "C2": {
+     "state": "B",
+     "evidence": "x32_vm_gate debug/calls memory ops incl. four-byte pthread/loader handles"
+    },
+    "C3": {
+     "state": "B",
+     "evidence": "isa_vm_gate x32 guest (LP64 static driver, -mx32 static libc program, Debian 6.1 kernel with syscall.x32=y; CI): whole-process first and next scans of a 4-byte-pointer program"
+    },
+    "C4": {
+     "state": "B",
+     "evidence": "isa_vm_gate x32 guest (LP64 static driver, -mx32 static libc program, Debian 6.1 kernel with syscall.x32=y; CI): static 4-byte pointer path found and dereferenced"
+    },
+    "C5": {
+     "state": "B",
+     "evidence": "x32_vm_gate CODEFINDER/TRACE decode live x86-64 code; decode only, no AA"
+    },
+    "C6": {
+     "state": "B",
+     "evidence": "x32_vm_gate image/exec suites alloc/protect + recovery; no AA code cave"
+    },
+    "C7": {
+     "state": "B",
+     "evidence": "x32_vm_gate calls NATIVE_INJECTOR/X32_WIDE_CALL; exec suite 475 checks incl. recovery"
+    },
+    "C8": {
+     "state": "B",
+     "evidence": "x32_vm_gate CODEFINDER_BACKEND, SOFTWARE_CODEFINDER"
+    },
+    "C9": {
+     "state": "B",
+     "evidence": "x32_vm_gate DEBUG_SESSION, TRACE_BACKEND, DEBUG_RECOVERY"
+    },
+    "C10": {
+     "state": "B",
+     "evidence": "x32-guest on hosted CI: the host-built cescan runs inside the x32-enabled guest; cescan info (ABI), write, scan and a cescan lua script drive the x32 fixture (GUI not run)"
+    }
+   }
+  },
+  {
+   "id": "native-static-musl",
+   "group": "Native Linux",
+   "name": "x86-64 static libc / musl",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static glibc locally; static glibc and static musl in local CI 2026-11-23): cescan info names the ABI, symbols and module; Lua openProcess and getTargetInfo (live, local); the GUI main window attaches and scans; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static glibc locally; static glibc and static musl in local CI 2026-11-23): cescan write/read observed by the program, Lua writeInteger/readInteger, GUI address-list edit writes it; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static glibc locally; static glibc and static musl in local CI 2026-11-23): cescan first/next scans, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static glibc and static musl, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static glibc locally; static glibc and static musl in local CI 2026-11-23): a hook script with process symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static glibc locally; static glibc and static musl in local CI 2026-11-23): a code cave hook changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate --gui --ceserver (local, 2026-11-24, static musl and static glibc programs in the engines container): cescan call, Lua executeCodeEx and the GUI's Memory Viewer > Tools > Call Function Here... run the program's own function on its thread that executes user code, and the program's counter shows each call; failure: executeCode, which starts a new thread, is refused with the reason (a static program carries no pthread_detach), the same call over ceserver is refused in the GUI with its reason, and injectLibrary without a dynamic loader is refused"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static glibc and static musl, local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static glibc locally; static glibc and static musl in local CI 2026-11-23): cescan lua debug_setBreakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer when the program calls it and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every working capability of this row (C1 to C9, except a blocked native call) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "native-aarch64",
+   "group": "Native Linux",
+   "name": "AArch64",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 kernel and userland under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json): frontend_target_gate --gui --ceserver on an ARM64 glibc program, 40 checks passed: cescan info identifies the ARM64 program, the symbol table names the writer, Lua resolves its symbol, the GUI main window opens it; failure: an ended program is refused by cescan info and Lua openProcess"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 kernel and userland under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json): frontend_target_gate --gui --ceserver on an ARM64 glibc program, 40 checks passed: typed cescan write reads back, Lua reads and writes, a GUI address-list edit writes the program; failure: a write to unmapped memory fails"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 kernel and userland under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json): frontend_target_gate --gui --ceserver on an ARM64 glibc program, 40 checks passed: cescan first and next scans, Lua memory scan, GUI first and next scans find the field; failure: a scan for an absent value does not list it"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 kernel and userland under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json): frontend_target_gate --gui --ceserver on an ARM64 glibc program, 40 checks passed: cescan pointerscan and Lua pointerScan find the static path, the GUI pointer scan window finds it; failure: a rescan to an address nothing points at drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 kernel and userland under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json): frontend_target_gate --gui --ceserver on an ARM64 glibc program, 40 checks passed: an Auto Assembler hook through cescan, Lua autoAssemble and a GUI script entry changes the program, the memory view disassembles; failure/restore: disabling restores the original bytes, a broken script changes nothing"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 kernel and userland under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json): frontend_target_gate --gui --ceserver on an ARM64 glibc program, 40 checks passed: the Auto Assembler code cave is allocated, written and freed through cescan, Lua and the GUI, the disable info restoring the code; failure: a broken script changes nothing; plus code_write_gate and memory_image_gate"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 kernel and userland under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json): frontend_target_gate --gui --ceserver on an ARM64 glibc program, 40 checks passed: cescan call, Lua executeCode/createRemoteThread and the GUI's Call Function Here... run the program's function, injectLibrary and cescan inject load a library; failure: a call into a syscall-parked program and a missing library are refused; plus native_call_image/exec gates"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 kernel and userland under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json): frontend_target_gate --gui --ceserver on an ARM64 glibc program, 40 checks passed: cescan find-what-writes, Lua findWhatWrites and the GUI's Find out what writes name the writer instruction, stopping the watch removes it; failure: a watch on unmapped memory is refused or reports nothing"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json, 42 checks passed): cescan break stops at the writer with its registers and cescan trace single-steps from it, Lua's debugger breakpoint and breakAndTrace do the same, the GUI debugger window attaches, stops at the writer and detaches; failure: unmapped and unreached break addresses are refused; plus gui_runtime_gate (GUI breakpoint, register edit, a paused target's death retires the session)"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "emulated ARM64 machine (Ubuntu 24.04 aarch64 kernel and userland under QEMU, tools/arm64-vm-frontends.sh, 25 Nov 2026, docs/compatibility-evidence/arm64-vm-frontends-targets.json): frontend_target_gate --gui --ceserver on an ARM64 glibc program, 40 checks passed: every check above through cescan, cescan lua and the Qt main, memory and debugger windows (15 window checks), plus gui_runtime_gate (GUI debugger and app, leader exit)"
+    }
+   }
+  },
+  {
+   "id": "native-arm32",
+   "group": "Native Linux",
+   "name": "ARM32 / Thumb",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=armhf: Wolf CE built natively in a full 32-bit ARM Ubuntu VM (QEMU virt, cortex-a15), frontend_target_gate 34 of 34 on 2026-11-26 (docs/compatibility-evidence/armhf-vm-frontends-targets.json): wolfce-cli info names an ARM32 Linux program, its module and symbols; an ended program is refused"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=armhf: Wolf CE built natively in a full 32-bit ARM Ubuntu VM (QEMU virt, cortex-a15), frontend_target_gate 34 of 34 on 2026-11-26 (docs/compatibility-evidence/armhf-vm-frontends-targets.json): typed writes from the CLI, Lua and the GUI reach the program; an unmapped write is refused"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=armhf: Wolf CE built natively in a full 32-bit ARM Ubuntu VM (QEMU virt, cortex-a15), frontend_target_gate 34 of 34 on 2026-11-26 (docs/compatibility-evidence/armhf-vm-frontends-targets.json): first and next scans from the CLI, Lua and the GUI, also over ceserver; an absent value is not listed"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=armhf: Wolf CE built natively in a full 32-bit ARM Ubuntu VM (QEMU virt, cortex-a15), frontend_target_gate 34 of 34 on 2026-11-26 (docs/compatibility-evidence/armhf-vm-frontends-targets.json): pointer scans from the CLI, Lua pointerScan and the GUI, also over ceserver"
+    },
+    "C5": {
+     "state": "B",
+     "evidence": "isa_vm_gate armhf guest (static cecore driver as /init, Ubuntu 6.8 armhf kernel on QEMU virt, Thumb-2 program; CI): Thumb decoding of the writer (EABI interworking bit); ARM/Thumb assembly via Keystone covered by unit checks"
+    },
+    "C6": {
+     "state": "B",
+     "evidence": "arm32_register_gate ARM32_MEM: product mmap2/protect/unmap ARM+Thumb; no code cave"
+    },
+    "C7": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason (armhf): os::createRemoteThread refused; ARM32 call adapters pending"
+    },
+    "C8": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason (armhf): CodeFinder::start refused; ARM32 hardware watchpoints pending"
+    },
+    "C9": {
+     "state": "B",
+     "evidence": "arm32_register_gate ARM32_REG: GP edit/rollback, SW breakpoint trap ARM/Thumb (ARMv7 + arm64-compat)"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=armhf: Wolf CE built natively in a full 32-bit ARM Ubuntu VM (QEMU virt, cortex-a15), frontend_target_gate 34 of 34 on 2026-11-26 (docs/compatibility-evidence/armhf-vm-frontends-targets.json): the GUI (6 and 7 window checks), wolfce-cli, Lua and ceserver all drive the program; actions without a backend in this native build are refused with the reason"
+    }
+   }
+  },
+  {
+   "id": "native-riscv64",
+   "group": "Native Linux",
+   "name": "RISC-V64",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=riscv64: Wolf CE built natively in a full RISC-V64 Ubuntu VM (QEMU virt), frontend_target_gate 34 of 34 (docs/compatibility-evidence/riscv64-vm-frontends-targets.json): wolfce-cli info names a RISC-V64 Linux program, its module and symbols"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=riscv64: Wolf CE built natively in a full RISC-V64 Ubuntu VM (QEMU virt), frontend_target_gate 34 of 34 (docs/compatibility-evidence/riscv64-vm-frontends-targets.json): typed writes from the CLI, Lua and the GUI reach the program; an unmapped write is refused"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=riscv64: Wolf CE built natively in a full RISC-V64 Ubuntu VM (QEMU virt), frontend_target_gate 34 of 34 (docs/compatibility-evidence/riscv64-vm-frontends-targets.json): first and next scans from the CLI, Lua and the GUI, also over ceserver"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=riscv64: Wolf CE built natively in a full RISC-V64 Ubuntu VM (QEMU virt), frontend_target_gate 34 of 34 (docs/compatibility-evidence/riscv64-vm-frontends-targets.json): pointer scans from the CLI, Lua pointerScan and the GUI, also over ceserver"
+    },
+    "C5": {
+     "state": "B",
+     "evidence": "isa_vm_gate: static cecore driver as /init in a real RISC-V64 Linux 6.8 guest (QEMU virt; local container and CI): Capstone RISC-V decodes the writer (decode only; Keystone has no RISC-V assembler, reported explicitly)"
+    },
+    "C6": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason: LinuxProcessHandle::allocate -> 'Target syscall ABI has no backend yet'"
+    },
+    "C7": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason: os::createRemoteThread -> 'No complete backend for this target/transport'"
+    },
+    "C8": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason: CodeFinder::start -> hardware watchpoint 'No complete backend'"
+    },
+    "C9": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason: DebugSession::attach -> debugger 'No complete backend'"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=riscv64: Wolf CE built natively in a full RISC-V64 Ubuntu VM (QEMU virt), frontend_target_gate 34 of 34 (docs/compatibility-evidence/riscv64-vm-frontends-targets.json): the GUI (6 and 7 window checks), wolfce-cli, Lua and ceserver all drive the program; unsupported actions are refused with the reason"
+    }
+   }
+  },
+  {
+   "id": "native-other-isa",
+   "group": "Native Linux",
+   "name": "MIPS / PPC64LE / s390x",
+   "cells": {
+    "C1": {
+     "state": "B",
+     "evidence": "isa_vm_gate: static cecore driver as /init in real s390x (big-endian) and ppc64el Linux 6.8 guests (local container and CI); MIPS not yet covered: target description (s390x / PowerPC64), module list, ELF symbols (host-order ELF)"
+    },
+    "C2": {
+     "state": "B",
+     "evidence": "isa_vm_gate: static cecore driver as /init in real s390x (big-endian) and ppc64el Linux 6.8 guests (local container and CI); MIPS not yet covered: process write observed by the static libc program"
+    },
+    "C3": {
+     "state": "B",
+     "evidence": "isa_vm_gate: static cecore driver as /init in real s390x (big-endian) and ppc64el Linux 6.8 guests (local container and CI); MIPS not yet covered: whole-process first and next scans, including big-endian data"
+    },
+    "C4": {
+     "state": "B",
+     "evidence": "isa_vm_gate: static cecore driver as /init in real s390x (big-endian) and ppc64el Linux 6.8 guests (local container and CI); MIPS not yet covered: static pointer path found and dereferenced on both"
+    },
+    "C5": {
+     "state": "B",
+     "evidence": "isa_vm_gate: static cecore driver as /init in real s390x (big-endian) and ppc64el Linux 6.8 guests (local container and CI); MIPS not yet covered: Capstone SystemZ and PowerPC decode the writer (decode only; no assembler backend, reported explicitly)"
+    },
+    "C6": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason: LinuxProcessHandle::allocate -> 'Target syscall ABI has no backend yet'"
+    },
+    "C7": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason: os::createRemoteThread -> 'No complete backend for this target/transport'"
+    },
+    "C8": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason: CodeFinder::start -> hardware watchpoint 'No complete backend'"
+    },
+    "C9": {
+     "state": "X",
+     "evidence": "isa_vm_gate in a real guest (hosted CI): the real API refuses with its capability reason: DebugSession::attach -> debugger 'No complete backend'"
+    },
+    "C10": {
+     "state": "B",
+     "evidence": "s390x-guest (big-endian) and ppc64el-guest on hosted CI: a cross-built cescan (Qt-free, static target zlib) runs inside the full-system guest; cescan info (ABI), write, scan and a cescan lua script drive the static fixture (GUI not run)"
+    }
+   }
+  },
+  {
+   "id": "wine32-legacy",
+   "group": "Windows on Linux",
+   "name": "Wine legacy Wine32",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32 fixture under the legacy Wine32 loader, local CI 2026-11-23): cescan info names the Windows ABI and Wine; Lua openProcess and getTargetInfo; the GUI main window attaches; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32 fixture under the legacy Wine32 loader, local CI 2026-11-23): cescan typed write observed by the program, Lua writeInteger/readInteger, GUI address-list edit; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32 fixture under the legacy Wine32 loader, local CI 2026-11-23): cescan first and next scans, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32 fixture under legacy Wine32, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32 fixture under the legacy Wine32 loader, local CI 2026-11-23): a hook script with the program's symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32 fixture under the legacy Wine32 loader, local CI 2026-11-23): a code cave hook (memory from Wine) changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "X",
+     "evidence": "frontend_target_gate --require-legacy-wine32 (local CI 2026-11-23): a 32-bit program in an older Wine's 32-bit Linux process: executeCode and executeCodeEx are refused with that reason (Wolf CE's 64-bit Windows helper cannot run there); its PE32+ program runs the calls"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32 fixture under legacy Wine32, local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32 fixture under the legacy Wine32 loader, local CI 2026-11-23): a Lua debugger breakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every working capability of this row (C1 to C9, except a blocked native call) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "wine64",
+   "group": "Windows on Linux",
+   "name": "Wine64",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32+ fixture under Wine64, local CI legacy-wine and wow64 jobs 2026-11-23): cescan info names the Windows ABI and Wine; Lua openProcess and getTargetInfo; the GUI main window attaches; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32+ fixture under Wine64, local CI legacy-wine and wow64 jobs 2026-11-23): cescan typed write observed by the program, Lua writeInteger/readInteger, GUI address-list edit; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32+ fixture under Wine64, local CI legacy-wine and wow64 jobs 2026-11-23): cescan first and next scans, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32+ fixture under Wine64, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32+ fixture under Wine64, local CI 2026-11-23): a hook script with the program's symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32+ fixture under Wine64, local CI 2026-11-23): a code cave hook (memory from Wine) changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures, local CI 2026-11-23): Lua executeCode and executeCodeEx run the program's own function on Wolf CE's in-game Windows thread (a 32-bit agent for PE32) and the changes read back"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32+ fixture under Wine64, local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (the PE32+ fixture under Wine64, local CI legacy-wine and wow64 jobs 2026-11-23): a Lua debugger breakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every working capability of this row (C1 to C9, except a blocked native call) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "wine-wow64",
+   "group": "Windows on Linux",
+   "name": "Wine new WoW64",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under Wine's new WoW64 (Fedora), local CI 2026-11-23): cescan info names the Windows ABI and Wine; Lua openProcess and getTargetInfo; the GUI main window attaches; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under Wine's new WoW64 (Fedora), local CI 2026-11-23): cescan typed write observed by the program, Lua writeInteger/readInteger, GUI address-list edit; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under Wine's new WoW64 (Fedora), local CI 2026-11-23): cescan first and next scans, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ under Wine's new WoW64, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under Wine's new WoW64, local CI 2026-11-23): a hook script with the program's symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under Wine's new WoW64, local CI 2026-11-23): a code cave hook (memory from Wine) changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under Wine's new WoW64, local CI 2026-11-23): Lua executeCode and executeCodeEx run the program's own function on Wolf CE's in-game Windows thread (a 32-bit agent for PE32) and the changes read back; a Linux library is refused with the Wine reason"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ under Wine's new WoW64, local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under Wine's new WoW64 (Fedora), local CI 2026-11-23): a Lua debugger breakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every working capability of this row (C1 to C9, except a blocked native call) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "proton",
+   "group": "Windows on Linux",
+   "name": "Proton",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton, local CI 2026-11-23): cescan info names the Windows ABI and Wine; Lua openProcess and getTargetInfo; the GUI main window attaches; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton, local CI 2026-11-23): cescan typed write observed by the program, Lua writeInteger/readInteger, GUI address-list edit; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton, local CI 2026-11-23): cescan first and next scans, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ under GE-Proton, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton, local CI 2026-11-23): a hook script with the program's symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton, local CI 2026-11-23): a code cave hook (memory from Wine) changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton, local CI 2026-11-23): Lua executeCode and executeCodeEx run the program's own function on Wolf CE's in-game Windows thread (a 32-bit agent for PE32); a real game (Remnant) answered executeCodeEx kernel32.lstrlenA('wolf') = 4"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ under GE-Proton, local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton, local CI 2026-11-23): a Lua debugger breakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every working capability of this row (C1 to C9, except a blocked native call) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "proton-pressure-vessel",
+   "group": "Windows on Linux",
+   "name": "Proton in Steam Runtime",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton in the Steam Linux Runtime 4, local CI 2026-11-23): cescan info names the Windows ABI and Wine; Lua openProcess and getTargetInfo; the GUI main window attaches; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton in the Steam Linux Runtime 4, local CI 2026-11-23): cescan typed write observed by the program, Lua writeInteger/readInteger, GUI address-list edit; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton in the Steam Linux Runtime 4, local CI 2026-11-23): cescan first and next scans, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ under GE-Proton in the Steam Linux Runtime 4, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton in the Steam Linux Runtime 4, local CI 2026-11-23): a hook script with the program's symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton in the Steam Linux Runtime 4, local CI 2026-11-23): a code cave hook (memory from Wine) changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton in the Steam Linux Runtime 4, local CI 2026-11-23): Lua executeCode and executeCodeEx run the program's own function on Wolf CE's in-game Windows thread (a 32-bit agent for PE32)"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ under GE-Proton in the Steam Linux Runtime 4, local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (PE32 and PE32+ fixtures under GE-Proton in the Steam Linux Runtime 4, local CI 2026-11-23): a Lua debugger breakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every working capability of this row (C1 to C9, except a blocked native call) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "container-podman",
+   "group": "Sandboxes",
+   "name": "Podman / Docker",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic musl in a rootless Alpine Podman container, local CI 2026-11-23): cescan info names the ABI, symbols and module; Lua openProcess and getTargetInfo (live, local); the GUI main window attaches and scans; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic musl in a rootless Alpine Podman container, local CI 2026-11-23): cescan write/read observed by the program, Lua writeInteger/readInteger, GUI address-list edit writes it; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic musl in a rootless Alpine Podman container, local CI 2026-11-23): cescan first/next scans, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic musl in rootless Podman, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic musl in a rootless Alpine Podman container, local CI 2026-11-23): a hook script with process symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic musl in a rootless Alpine Podman container, local CI 2026-11-23): a code cave hook changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic musl in a rootless Alpine Podman container, local CI 2026-11-23): Lua executeCode, injectLibrary (the container's zlib) and createRemoteThread with a shared block, cescan call and inject, GUI Inject Library of a file only the container has; refusals: syscall-parked program, missing library, unknown function"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic musl in rootless Podman, local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic musl in a rootless Alpine Podman container, local CI 2026-11-23): cescan lua debug_setBreakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer when the program calls it and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every capability of this row (C1 to C9) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate in Podman, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "flatpak",
+   "group": "Sandboxes",
+   "name": "Flatpak",
+   "cells": {
+    "C1": {
+     "state": "B",
+     "evidence": "frontend_target_gate under flatpak run org.freedesktop.Platform//25.08 (local): host PID resolved from NSpid; info ABI, symbols, module"
+    },
+    "C2": {
+     "state": "B",
+     "evidence": "frontend_target_gate under flatpak run org.freedesktop.Platform//25.08 (local): typed write/read observed by the sandboxed program"
+    },
+    "C3": {
+     "state": "B",
+     "evidence": "frontend_target_gate under flatpak run org.freedesktop.Platform//25.08 (local): whole-process first and next scans"
+    },
+    "C4": {
+     "state": "B",
+     "evidence": "frontend_target_gate under flatpak run org.freedesktop.Platform//25.08 (local): pointer scan finds the static path"
+    },
+    "C5": {
+     "state": "B",
+     "evidence": "frontend_target_gate under flatpak run org.freedesktop.Platform//25.08 (local): Auto Assembler hook script with process symbols"
+    },
+    "C6": {
+     "state": "B",
+     "evidence": "frontend_target_gate under flatpak run org.freedesktop.Platform//25.08 (local): code cave hook changes behavior, disable restores bytes"
+    },
+    "C7": {
+     "state": "X",
+     "evidence": "frontend_target_gate in flatpak run: static program; native calls refused with the explicit static-program and no-dlopen reasons"
+    },
+    "C8": {
+     "state": "B",
+     "evidence": "frontend_target_gate under flatpak run org.freedesktop.Platform//25.08 (local): cescan watch names the writer"
+    },
+    "C9": {
+     "state": "B",
+     "evidence": "frontend_target_gate under flatpak run org.freedesktop.Platform//25.08 (local): Lua breakpoint at the writer, call completes"
+    },
+    "C10": {
+     "state": "B",
+     "evidence": "frontend_target_gate --gui (inside flatpak run (local)): GUI scan/next scan/address-list edit/debugger-window breakpoint; CLI info/read/write/scan/pointerscan/autoasm/watch; Lua breakpoint"
+    }
+   }
+  },
+  {
+   "id": "snap",
+   "group": "Sandboxes",
+   "name": "Snap",
+   "cells": {
+    "C1": {
+     "state": "B",
+     "evidence": "frontend_target_gate in a strictly confined snap (snap run --shell hello-world: AppArmor profile, seccomp, mount namespace; hosted CI): identification, symbols, module"
+    },
+    "C2": {
+     "state": "B",
+     "evidence": "frontend_target_gate in a strictly confined snap (snap run --shell hello-world: AppArmor profile, seccomp, mount namespace; hosted CI): typed write/read observed by the confined program"
+    },
+    "C3": {
+     "state": "B",
+     "evidence": "frontend_target_gate in a strictly confined snap (snap run --shell hello-world: AppArmor profile, seccomp, mount namespace; hosted CI): first and next scans"
+    },
+    "C4": {
+     "state": "B",
+     "evidence": "frontend_target_gate in a strictly confined snap (snap run --shell hello-world: AppArmor profile, seccomp, mount namespace; hosted CI): static pointer path"
+    },
+    "C5": {
+     "state": "B",
+     "evidence": "frontend_target_gate in a strictly confined snap (snap run --shell hello-world: AppArmor profile, seccomp, mount namespace; hosted CI): Auto Assembler hook script with process symbols"
+    },
+    "C6": {
+     "state": "B",
+     "evidence": "frontend_target_gate in a strictly confined snap (snap run --shell hello-world: AppArmor profile, seccomp, mount namespace; hosted CI): code-cave hook changes behavior, disable restores bytes"
+    },
+    "C7": {
+     "state": "X",
+     "evidence": "frontend_target_gate in a strictly confined snap (snap run --shell hello-world: AppArmor profile, seccomp, mount namespace; hosted CI): static program refuses native calls and library injection with explicit reasons"
+    },
+    "C8": {
+     "state": "B",
+     "evidence": "frontend_target_gate in a strictly confined snap (snap run --shell hello-world: AppArmor profile, seccomp, mount namespace; hosted CI): cescan watch names the writer"
+    },
+    "C9": {
+     "state": "B",
+     "evidence": "frontend_target_gate in a strictly confined snap (snap run --shell hello-world: AppArmor profile, seccomp, mount namespace; hosted CI): Lua breakpoint at the writer, call completes"
+    },
+    "C10": {
+     "state": "B",
+     "evidence": "frontend_target_gate --gui in a strictly confined snap on hosted CI: CLI, Lua and the Qt main/debugger windows (17 checks)"
+    }
+   }
+  },
+  {
+   "id": "bubblewrap",
+   "group": "Sandboxes",
+   "name": "bubblewrap",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static musl and dynamic glibc under bwrap, local CI 2026-11-23): cescan info names the ABI, symbols and module; Lua openProcess and getTargetInfo (live, local); the GUI main window attaches and scans; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static musl and dynamic glibc under bwrap, local CI 2026-11-23): cescan write/read observed by the program, Lua writeInteger/readInteger, GUI address-list edit writes it; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static musl and dynamic glibc under bwrap, local CI 2026-11-23): cescan first/next scans, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static musl and dynamic glibc under bwrap, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static musl and dynamic glibc under bwrap, local CI 2026-11-23): a hook script with process symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static musl and dynamic glibc under bwrap, local CI 2026-11-23): a code cave hook changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate (dynamic glibc under bwrap --ro-bind / /, local CI 2026-11-23): Lua executeCode, injectLibrary and createRemoteThread, cescan call and inject, GUI Inject Library; refusals: syscall-parked program, missing library, unknown function, the shared block refused for the sandbox's own /dev"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static musl and dynamic glibc under bwrap, local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (static musl and dynamic glibc under bwrap, local CI 2026-11-23): cescan lua debug_setBreakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer when the program calls it and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every capability of this row (C1 to C9) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate under bwrap, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "mono-unity",
+   "group": "Managed runtimes",
+   "name": "Mono / Unity",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Mono with a C# fixture, local CI 2026-11-23): cescan info names the runtime and the perf map the JIT writer; Lua openProcess and getTargetInfo; the GUI main window attaches; refusal: once the runtime has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Mono with a C# fixture, local CI 2026-11-23): cescan typed write observed by the program, Lua writeInteger/readInteger, GUI address-list edit; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Mono with a C# fixture, local CI 2026-11-23): cescan first and next scans isolate the off-heap value, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list it"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Mono with a C# fixture, local CI 2026-11-23): paths from any address to the off-heap value through cescan pointerscan --all, Lua pointerScan (staticOnly=false, each resolving) and the GUI pointer scan window; refusals: none to an address nothing points at (Lua), a GUI rescan there drops them"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Mono with a C# fixture, local CI 2026-11-23): generateCodeInjectionScript at the JIT writer assembles through Lua autoAssemble, cescan autoasm and a GUI script entry; disassembly names the JIT code; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Mono with a C# fixture, local CI 2026-11-23): the template's code cave hooks the JIT writer while the program still computes (Lua, cescan autoasm, GUI script entry) and its disable restores the bytes"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Mono with a C# fixture, local CI 2026-11-23): Lua executeCode and injectLibrary, cescan call (getpid) and inject (libm), GUI Process > Inject Library inside the managed runtime's process; refusals: a missing library (CLI and GUI)"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Mono with a C# fixture, local CI 2026-11-23): cescan watch names the JIT-compiled writer and refuses an unmapped address; GUI Find out what writes lists it and, once stopped, counts no later write; Lua breakpoint on that writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Mono with a C# fixture, local CI 2026-11-23): a Lua breakpoint stops in the JIT code that runs and the call completes; GUI debugger window attaches, stops and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every capability of this row (C1 to C9) is verified through the GUI, the CLI and Lua with failure cases (runtime_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "il2cpp",
+   "group": "Managed runtimes",
+   "name": "IL2CPP",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate on Vampire Survivors (Unity IL2CPP under Proton) with a person playing, 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): wolfce-cli info identifies the game, Lua reads the IL2CPP runtime and finds the field of a live object; an ended process is refused"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate on Vampire Survivors (Unity IL2CPP under Proton) with a person playing, 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): typed writes through the CLI and Lua reach the run's coins; writes to unmapped memory are refused"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate on Vampire Survivors (Unity IL2CPP under Proton) with a person playing, 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): the CLI's first and next scans and a Lua memory scan find the field after the game changes it; an absent value is not listed"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate on Vampire Survivors (Unity IL2CPP under Proton) with a person playing, 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): a pointer scan finds paths to the field; none to an address nothing points at"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate on Vampire Survivors (Unity IL2CPP under Proton) with a person playing, 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): the writer disassembles, its injection template is made, a broken script is refused unchanged"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate on Vampire Survivors (Unity IL2CPP under Proton) with a person playing, 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): the template hooks the writer, the game still writes the field, disabling restores the bytes"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate on Vampire Survivors (Unity IL2CPP under Proton) with a person playing, 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): a function runs inside the game and returns; a missing library is refused"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate on Vampire Survivors (Unity IL2CPP under Proton) with a person playing, 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): find-what-writes names the instruction that writes the coins (GameAssembly.dll+0x6642571); an unmapped address is refused"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate on Vampire Survivors (Unity IL2CPP under Proton) with a person playing, 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): a Lua breakpoint at the writer stops when the game writes and the game goes on"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "il2cpp_game_gate --gui on Vampire Survivors (Unity IL2CPP under Proton), 2026-11-26 (docs/compatibility-evidence/il2cpp-vampire-survivors.json): through the main window, the pointer scan window, an Auto Assembler entry, Find out what writes and the debugger window; 11 of the 12 window checks passed on the run's coins and the twelfth, the debugger window's breakpoint, on the run's kill counter in a second run"
+    }
+   }
+  },
+  {
+   "id": "jvm",
+   "group": "Managed runtimes",
+   "name": "JVM",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "runtime_target_gate (OpenJDK, local CI 2026-11-23): cescan info names the runtime and the perf map the JIT writer; Lua openProcess and getTargetInfo; the GUI main window attaches; refusal: once the runtime has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "runtime_target_gate (OpenJDK, local CI 2026-11-23): cescan typed write observed by the program, Lua writeInteger/readInteger, GUI address-list edit; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "runtime_target_gate (OpenJDK, local CI 2026-11-23): cescan first and next scans isolate the off-heap value, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list it"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "runtime_target_gate (OpenJDK, local CI 2026-11-23): paths from any address to the off-heap value through cescan pointerscan --all, Lua pointerScan (staticOnly=false, each resolving) and the GUI pointer scan window; refusals: none to an address nothing points at (Lua), a GUI rescan there drops them"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "runtime_target_gate (OpenJDK, local CI 2026-11-23): generateCodeInjectionScript at the JIT writer assembles through Lua autoAssemble, cescan autoasm and a GUI script entry; disassembly names the JIT code; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "runtime_target_gate (OpenJDK, local CI 2026-11-23): the template's code cave hooks the JIT writer while the program still computes (Lua, cescan autoasm, GUI script entry) and its disable restores the bytes"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "runtime_target_gate (OpenJDK, local CI 2026-11-23): Lua executeCode and injectLibrary, cescan call (getpid) and inject (libm), GUI Process > Inject Library inside the managed runtime's process; refusals: a missing library (CLI and GUI)"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "runtime_target_gate (OpenJDK, local CI 2026-11-23): cescan watch names the JIT-compiled writer and refuses an unmapped address; GUI Find out what writes lists it and, once stopped, counts no later write; Lua breakpoint on that writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "runtime_target_gate (OpenJDK, local CI 2026-11-23): a Lua breakpoint stops in the JIT code that runs and the call completes; GUI debugger window attaches, stops and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every capability of this row (C1 to C9) is verified through the GUI, the CLI and Lua with failure cases (runtime_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "coreclr",
+   "group": "Managed runtimes",
+   "name": "CoreCLR (.NET)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "runtime_target_gate (.NET 8, local CI 2026-11-23): cescan info names the runtime and the perf map the JIT writer; Lua openProcess and getTargetInfo; the GUI main window attaches; refusal: once the runtime has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "runtime_target_gate (.NET 8, local CI 2026-11-23): cescan typed write observed by the program, Lua writeInteger/readInteger, GUI address-list edit; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "runtime_target_gate (.NET 8, local CI 2026-11-23): cescan first and next scans isolate the off-heap value, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list it"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "runtime_target_gate (.NET 8, local CI 2026-11-23): paths from any address to the off-heap value through cescan pointerscan --all, Lua pointerScan (staticOnly=false, each resolving) and the GUI pointer scan window; refusals: none to an address nothing points at (Lua), a GUI rescan there drops them"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "runtime_target_gate (.NET 8, local CI 2026-11-23): generateCodeInjectionScript at the JIT writer assembles through Lua autoAssemble, cescan autoasm and a GUI script entry; disassembly names the JIT code; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "runtime_target_gate (.NET 8, local CI 2026-11-23): the template's code cave hooks the JIT writer while the program still computes (Lua, cescan autoasm, GUI script entry) and its disable restores the bytes"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "runtime_target_gate (.NET 8, local CI 2026-11-23): Lua executeCode and injectLibrary, cescan call (getpid) and inject (libm), GUI Process > Inject Library inside the managed runtime's process; refusals: a missing library (CLI and GUI)"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "runtime_target_gate (.NET 8, local CI 2026-11-23): cescan watch names the JIT-compiled writer and refuses an unmapped address; GUI Find out what writes lists it and, once stopped, counts no later write; Lua breakpoint on that writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "runtime_target_gate (.NET 8, local CI 2026-11-23): a Lua breakpoint stops in the JIT code that runs and the call completes; GUI debugger window attaches, stops and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every capability of this row (C1 to C9) is verified through the GUI, the CLI and Lua with failure cases (runtime_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "go",
+   "group": "Managed runtimes",
+   "name": "Go",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate (a CGO-free Go program in local CI 2026-11-23): cescan info names the ABI, symbols and module; Lua openProcess and getTargetInfo (live, local); the GUI main window attaches and scans; refusal: once the program has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate (a CGO-free Go program in local CI 2026-11-23): cescan write/read observed by the program, Lua writeInteger/readInteger, GUI address-list edit writes it; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate (a CGO-free Go program in local CI 2026-11-23): cescan first/next scans, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list the field"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate (a CGO-free Go program, local CI 2026-11-23): cescan pointerscan, Lua pointerScan and the GUI pointer scan window find the static path to the field; refusals: Lua pointerScan to an address nothing points at finds none, and a GUI rescan there drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate (a CGO-free Go program in local CI 2026-11-23): a hook script with process symbols assembles through cescan autoasm, Lua autoAssemble and a GUI Auto Assembler script entry; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate (a CGO-free Go program in local CI 2026-11-23): a code cave hook changes the program and its disable restores the bytes, through cescan autoasm, Lua autoAssemble with its disable info and the GUI script entry's checkbox"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate --gui --ceserver on a CGO-free Go 1.27 program (static, full symtab; built in an Arch container locally, 2026-11-25): with WOLFCE_GO_CALLS=1, cescan call passes Go's register arguments (ten calls of main.ce_add(3, 4), each result exact), Lua executeCodeEx and the GUI's Memory Viewer > Tools > Call Function Here... run a Go function on the program's own thread in Go code, and the program's counter shows each call; failure: without the switch the call is refused with its reason, executeCode (a new thread) is refused for a Go function, and over ceserver (no thread functions in a static program) the GUI's call is refused with the reason"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate (a CGO-free Go program, local CI 2026-11-23): cescan watch names the writer and refuses an unmapped address; GUI Find out what writes lists the writer and, once stopped, counts no later write; Lua debugger breakpoint at the writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate (a CGO-free Go program in local CI 2026-11-23): cescan lua debug_setBreakpoint stops at the writer and the call completes; GUI debugger window attaches, stops at the writer when the program calls it and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every working capability of this row (C1 to C9, except a blocked native call) is verified through the GUI, the CLI and Lua with failure cases (frontend_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "v8",
+   "group": "Managed runtimes",
+   "name": "V8 (Node / Electron)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Node, local CI 2026-11-23): cescan info names the runtime and the perf map the JIT writer; Lua openProcess and getTargetInfo; the GUI main window attaches; refusal: once the runtime has ended, cescan info and Lua openProcess refuse it"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Node, local CI 2026-11-23): cescan typed write observed by the program, Lua writeInteger/readInteger, GUI address-list edit; refusal: a write to unmapped memory fails and leaves the value"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Node, local CI 2026-11-23): cescan first and next scans isolate the off-heap value, Lua createMemScan, GUI first and next scan; refusal: a scan for an absent value does not list it"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Node, local CI 2026-11-23): paths from any address to the off-heap value through cescan pointerscan --all, Lua pointerScan (staticOnly=false, each resolving) and the GUI pointer scan window; refusals: none to an address nothing points at (Lua), a GUI rescan there drops them"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Node, local CI 2026-11-23): generateCodeInjectionScript at the JIT writer assembles through Lua autoAssemble, cescan autoasm and a GUI script entry; disassembly names the JIT code; refusal: a script that does not assemble is refused and leaves the code"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Node, local CI 2026-11-23): the template's code cave hooks the JIT writer while the program still computes (Lua, cescan autoasm, GUI script entry) and its disable restores the bytes"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Node, local CI 2026-11-23): Lua executeCode and injectLibrary, cescan call (getpid) and inject (libm), GUI Process > Inject Library inside the managed runtime's process; refusals: a missing library (CLI and GUI)"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Node, local CI 2026-11-23): cescan watch names the JIT-compiled writer and refuses an unmapped address; GUI Find out what writes lists it and, once stopped, counts no later write; Lua breakpoint on that writer"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "runtime_target_gate (Node, local CI 2026-11-23): a Lua breakpoint stops in the JIT code that runs and the call completes; GUI debugger window attaches, stops and detaches; restore: the GUI-interrupted call completes after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "every capability of this row (C1 to C9) is verified through the GUI, the CLI and Lua with failure cases (runtime_target_gate, local CI 2026-11-23)"
+    }
+   }
+  },
+  {
+   "id": "ceserver",
+   "group": "Remote and emulated",
+   "name": "CEServer",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "frontend_target_gate --ceserver --gui (local, 2026-11-23): the CLI serves the target (wolfce-cli server); the GUI main window attaches through it (attachToCeserver), a Lua client connects (connectToCeserver, getTargetInfo transport ceserver); failure: once the server has ended a Lua connection is refused with a reason; ceserver_integration: description, modules, threads"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "frontend_target_gate --ceserver --gui (local, 2026-11-23): the CLI serves the target (wolfce-cli server); a Lua client writes the program, a GUI address-list edit writes it (verified locally); failure: a write to unmapped memory over ceserver is refused; ceserver_integration typed/pointer writes, partial transfers, stale-handle failures"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "frontend_target_gate --ceserver --gui (local, 2026-11-23): the CLI serves the target (wolfce-cli server); Lua first and next scans and GUI first and next scans over ceserver keep the field; failure: a value the program does not hold is not found"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "frontend_target_gate --ceserver --gui (local, 2026-11-23): the CLI serves the target (wolfce-cli server); a Lua client's pointerScan and the GUI pointer scan window (its own ceserver connection) find the static path to the field; failure: a rescan to an address nothing points at drops the paths"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "frontend_target_gate --ceserver --gui (local, 2026-11-23): the CLI serves the target (wolfce-cli server); the GUI memory view disassembles the program's writer over ceserver and a GUI script entry assembles through it; a Lua client's Auto Assembler hook assembles for the remote target; failure: a script that does not assemble is refused over ceserver and the code is unchanged"
+    },
+    "C6": {
+     "state": "V",
+     "evidence": "frontend_target_gate --ceserver --gui (local, 2026-11-23): the CLI serves the target (wolfce-cli server); a Lua Auto Assembler hook changes the program and autoAssemble(script, disableInfo) undoes it; a GUI address-list script entry allocates memory through the server, writes the field, and its disable writes it back and frees the block; ceserver_integration remote alloc/protect/free"
+    },
+    "C7": {
+     "state": "V",
+     "evidence": "frontend_target_gate --gui --ceserver (local, 2026-11-24): the CLI serves the target (wolfce-cli ceserver, CMD_CREATETHREAD); a Lua client's executeCode and the GUI's Memory Viewer > Tools > Call Function Here... over the connection run a dynamic x86-64 program's own function on a new thread, and the program's counter shows each call; failure: into a static program without thread functions both are refused with the reason (static musl and glibc fixtures)"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "frontend_target_gate --ceserver --gui (local, 2026-11-24, x86-64 glibc program): the CLI serves the target (wolfce-cli ceserver); Lua findWhatWrites over the connection runs the server's own hardware watchpoint (CodeFinder over RemoteDebugger) and names the program's writer; the GUI's Find out what writes over ceserver lists the writer and, once stopped, counts no later write; failure: a watch on unmapped memory reports nothing; ceserver_integration remote hardware watchpoint"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "frontend_target_gate --ceserver --gui (local, 2026-11-24, x86-64 glibc program): the CLI serves the target (wolfce-cli ceserver); Lua breakAndTrace and the GUI's Break and trace over ceserver stop at the program's writer when it calls it and step it on the server (RemoteDebugger); ceserver_integration software breakpoint, event, removal with the original byte restored, single step, thread registers and per-connection breakpoints; failure: a debugger from an old connection cannot change the replacement target"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "frontend_target_gate --ceserver --gui (local, 2026-11-23): the CLI serves the target (wolfce-cli server); a Lua client writes, scans, pointer-scans, assembles and is refused a native call with a reason; the GUI main window attaches through ceserver and scans, edits, disassembles, runs a script and pointer-scans (8 window checks); failure: once the server has ended a client is refused with a reason"
+    }
+   }
+  },
+  {
+   "id": "gdb-qemu-guest",
+   "group": "Remote and emulated",
+   "name": "GDB / QEMU system guest",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "gdb_transport_gate --require-qemu and gdb_gui_gate --require-qemu (local, 2026-11-24, bare-metal ARM64 QEMU virt CPU, qemu-system-aarch64 in a container): CLI cescan gdb reg pc reads the real CPU; Lua getTargetInfo (transport gdb, aarch64 from the stub's XML); the GUI connects from File > Connect to GDB / QEMU and labels the guest without a local PID; failure: invalid stub XML is reported in the dialog, and after a disconnect the GUI, the console and Lua refuse stale reads"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "gdb_transport_gate --require-qemu and gdb_gui_gate --require-qemu (local, 2026-11-24, bare-metal ARM64 QEMU virt CPU, qemu-system-aarch64 in a container): CLI read of a value QEMU's loader placed in guest RAM and write --verify reading it back; Lua typed writes and reads with every guest RAM byte restored; the GUI Hex View edits guest bytes that Lua confirms; failure: a CLI write past the guest's 64 MiB of RAM is refused (Incomplete GDB write)"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "gdb_transport_gate --require-qemu and gdb_gui_gate --require-qemu (local, 2026-11-24, bare-metal ARM64 QEMU virt CPU, qemu-system-aarch64 in a container): CLI byte and little-endian i32 scans find the loaded value; Lua MemScan first and next scans of every numeric, pointer, float and text type; the GUI main window's byte-pattern scan and a numeric first and next scan keep exactly the changed guest integer; failure: malformed CLI scan arguments are refused before connecting, and every changed RAM byte is restored"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "gdb_transport_gate and gdb_gui_gate on a real QEMU ARM64 CPU (local, 2026-11-25): wolfce-cli gdb pointerscan finds the guest pointer path from a pointer QEMU's loader placed in guest RAM, Lua pointerScan with staticOnly=false finds the absolute guest-RAM path (gdb_lua_checks), and the GUI's Pointer scan window finds the path to a pointer seeded through the shared Lua target; failure: a CLI scan to an address nothing points at finds no path and the GUI rescan to one drops the path"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "gdb_transport_gate --require-qemu and gdb_gui_gate --require-qemu (local, 2026-11-24, bare-metal ARM64 QEMU virt CPU, qemu-system-aarch64 in a container): CLI disasm decodes an instruction QEMU loaded (mov x0, #0x2a) and asm assembles AArch64 into guest RAM, reads it back and decodes it; Lua assemble with the guest's instruction set, writeBytes and disassemble; the GUI Memory Viewer disassembles guest RAM; failure: a line that is not an instruction is refused and the guest bytes are restored"
+    },
+    "C6": {
+     "state": "X",
+     "evidence": "gdb_transport_integration: allocate/protect/free rejected on real QEMU with an explicit unsupported error"
+    },
+    "C7": {
+     "state": "X",
+     "evidence": "gdb_lua_checks (stub and real QEMU): executeCode refused with the capability reason (no guest native-call backend)"
+    },
+    "C8": {
+     "state": "X",
+     "evidence": "gdb_lua_checks (stub and real QEMU): findWhatWrites refused with the capability reason (guest watchpoint backend pending)"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "gdb_transport_gate --require-qemu and gdb_gui_gate --require-qemu (local, 2026-11-24, bare-metal ARM64 QEMU virt CPU, qemu-system-aarch64 in a container): CLI reg and step (two loaded instructions single-stepped, pc checked); Lua readGdbRegister, writeGdbRegister and stepGdb (mov then add executed, x0 = 12); the GUI XML register editor refreshes and applies scalar and 128-bit vector registers; failure: an invalid wide edit rejects the whole edit set before writing, stepGdb(0) is refused, and pc, x0 and v0 are restored"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "gdb_transport_gate --require-qemu and gdb_gui_gate --require-qemu (local, 2026-11-24, bare-metal ARM64 QEMU virt CPU, qemu-system-aarch64 in a container): the CLI (info, reg, read, write --verify, scan, disasm, asm, step), Lua (gdb_lua_checks: scans, pointers, registers, assemble, step, refusals) and the GUI (connection dialog, main-window scans, Hex View, Memory Viewer, XML register editor, Branch Mapper refusal, the shared Lua console) all on the real QEMU CPU"
+    }
+   }
+  },
+  {
+   "id": "console-emulators",
+   "group": "Remote and emulated",
+   "name": "Console emulators",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "console_ram_gate (tools/check-emulators.sh, local container): fifteen real emulators (RetroArch snes9x, Mupen64Plus-Next, Genesis Plus GX, Nestopia, mGBA, Gambatte, Beetle PCE Fast, melonDS, PPSSPP, Flycast; standalone Mupen64Plus; standalone snes9x, DeSmuME and DOSBox placed by one known value) on self-made programs: the console RAM is identified by wolfce-cli console-ram, Lua getConsoleRam/placeConsoleRam and Emulators > Find Console RAM... (Find or Place); failure cases: bsnes refused with the reason, addresses outside the RAM refused, a placement outside the RAM or on unmapped memory refused; plus emulator_target_gate (mGBA, hosted CI)"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "console_ram_gate (tools/check-emulators.sh, local container): fifteen real emulators (RetroArch snes9x, Mupen64Plus-Next, Genesis Plus GX, Nestopia, mGBA, Gambatte, Beetle PCE Fast, melonDS, PPSSPP, Flycast; standalone Mupen64Plus; standalone snes9x, DeSmuME and DOSBox placed by one known value); typed reads and writes by console address through wolfce-cli console-ram, Lua readConsoleRam/writeConsoleRam and the Find Console RAM window (CONSOLE_RAM+offset records), each write copied by the running console program; console-ram freeze holds a byte against a write and the program copies the held value; failure cases: outside addresses and values that cannot sit at an address refused; plus emulator_target_gate (mGBA)"
+    },
+    "C3": {
+     "state": "V",
+     "evidence": "console_ram_gate on fifteen real emulators (RetroArch snes9x, Mupen64Plus-Next, Genesis Plus GX, Nestopia, mGBA, Gambatte, Beetle PCE Fast, melonDS, PPSSPP, Flycast; standalone Mupen64Plus, snes9x, DeSmuME and DOSBox): first and next scans by console value through wolfce-cli console-ram scan, Lua scanConsoleRam and the Find Console RAM window, plus a byte-pattern scan of the marker in the console's order (CLI and Lua) on every emulator; 1, 2, 4 and 8-byte integers, floats, doubles, text and byte patterns in the console's byte order (unit-tested across N64 word swizzles, PlayStation little-endian); failure cases: malformed values and unknown types refused, a next scan drops changed addresses"
+    },
+    "C4": {
+     "state": "V",
+     "evidence": "console_ram_gate on fifteen real emulators (RetroArch snes9x, Mupen64Plus-Next, Genesis Plus GX, Nestopia, mGBA, Gambatte, Beetle PCE Fast, melonDS, PPSSPP, Flycast; standalone Mupen64Plus, snes9x, DeSmuME and DOSBox): a pointer in the console's own form (32-bit, SNES near, 16-bit, DOS far) planted in guest RAM is found by wolfce-cli console-ram pointerscan, Lua pointerScanConsoleRam and Find Pointers in the Find Console RAM window; after it is moved, rescan (CLI), resolveConsolePointer (Lua) and Rescan Pointers (window) keep the path and the window adds the value it leads to; unit tests cover two-level paths, mirrored pointers and SNES near pointers; failure cases: malformed paths refused, a path whose pointer leaves the RAM resolves to nothing; plus emulator_target_gate (mGBA, hosted CI): a host pointer scan to the guest RAM buffer"
+    },
+    "C5": {
+     "state": "V",
+     "evidence": "console_ram_gate on fifteen real emulators (RetroArch snes9x, Mupen64Plus-Next, Genesis Plus GX, Nestopia, mGBA, Gambatte, Beetle PCE Fast, melonDS, PPSSPP, Flycast; standalone Mupen64Plus, snes9x, DeSmuME and DOSBox): the test program's code in console RAM disassembles in the console's own CPU (MIPS on N64 and PSP, ARM on DS, SH-4 on Dreamcast, x86-16 on DOS) through wolfce-cli console-ram disasm, Lua disassembleConsoleRam and Disassemble in the Find Console RAM window; an instruction assembled into console RAM (MIPS, ARM on GBA and DS, x86-16) reads back through the CLI and Lua (assembleConsoleRam); failure cases: consoles without an assembler (68000, SH-4, 65xx, Game Boy) refuse with the reason on six emulators, bad instructions and outside addresses refused (unit tests); plus emulator_target_gate (mGBA, hosted CI): host view of the guest ROM"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "code caves in emulated guest RAM are not a meaningful operation"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "no native call into an emulated guest CPU"
+    },
+    "C8": {
+     "state": "V",
+     "evidence": "console_ram_gate on fifteen real emulators (RetroArch snes9x, Mupen64Plus-Next, Genesis Plus GX, Nestopia, mGBA, Gambatte, Beetle PCE Fast, melonDS, PPSSPP, Flycast; standalone Mupen64Plus, snes9x, DeSmuME and DOSBox): find what writes a console address (a hardware watchpoint on the host bytes that hold it) lists the emulator's host instructions writing the test program's counter through wolfce-cli console-ram watch, Lua findWhatWritesConsoleRam and Find What Writes in the Find Console RAM window; host instructions, not guest ones (no emulator exposes its console CPU); failure cases: an address outside the RAM refused on every emulator, and melonDS (writes its RAM through a second shared mapping) reported with that reason instead of an empty list; plus emulator_target_gate (mGBA, hosted CI)"
+    },
+    "C9": {
+     "state": "V",
+     "evidence": "console_ram_gate on fifteen real emulators (RetroArch snes9x, Mupen64Plus-Next, Genesis Plus GX, Nestopia, mGBA, Gambatte, Beetle PCE Fast, melonDS, PPSSPP, Flycast; standalone Mupen64Plus, snes9x, DeSmuME and DOSBox): break and trace on the emulator's busiest writer of the test program's counter (found by a watchpoint, then a breakpoint there and single steps with registers and memory operands, the emulator running on afterwards) through wolfce-cli console-ram trace, Lua traceConsoleWriter and Break and Trace in the Find Console RAM window, JIT cores included; host instructions, not guest ones; failure cases: melonDS (writes through a second mapping) refused with the reason, nothing written in time refused; plus emulator_target_gate (mGBA, hosted CI): a Lua breakpoint at the host store and the emulator keeps running after detach"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "console_ram_gate on fifteen real emulators (RetroArch snes9x, Mupen64Plus-Next, Genesis Plus GX, Nestopia, mGBA, Gambatte, Beetle PCE Fast, melonDS, PPSSPP, Flycast; standalone Mupen64Plus; standalone snes9x, DeSmuME and DOSBox placed by one known value): every check runs through wolfce-cli console-ram, Lua (getConsoleRam or placeConsoleRam, read, write, scan, next scan) and the Find Console RAM window offscreen (find or place, add by console address, add a cheat code), with the failure cases above; plus emulator_target_gate (mGBA, hosted CI): GUI main and debugger windows scan, edit and break in the emulator"
+    }
+   }
+  },
+  {
+   "id": "arm64ec",
+   "group": "Hybrid PE",
+   "name": "ARM64EC / ARM64X",
+   "cells": {
+    "C1": {
+     "state": "B",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): cescan info identifies a Wine-hosted ARM64EC program (PE load-config CHPE metadata)"
+    },
+    "C2": {
+     "state": "B",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): typed cescan write reaches the program and reads back"
+    },
+    "C3": {
+     "state": "B",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): first scan and a next scan after the program's own change isolate the value"
+    },
+    "C4": {
+     "state": "B",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): Lua static pointer scan resolves through the ARM64EC module"
+    },
+    "C5": {
+     "state": "X",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): cescan disasm refuses: ARM64EC mixes ARM64 and x64 code; the per-address CHPE code-range map is not implemented"
+    },
+    "C6": {
+     "state": "X",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): Lua injection template refuses: injection templates and hooks currently require x86"
+    },
+    "C7": {
+     "state": "X",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): Lua executeCode refuses: create remote thread has no complete backend for this target"
+    },
+    "C8": {
+     "state": "X",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): cescan watch refuses: hardware watchpoint has no complete backend for this target"
+    },
+    "C9": {
+     "state": "X",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): Lua debug_setBreakpoint returns the refusal: debugger has no complete backend for this target"
+    },
+    "C10": {
+     "state": "B",
+     "evidence": "arm64ec_target_gate on the hosted ARM64 runner (llvm-mingw ARM64EC fixture under Hangover 11.16 Wine): every check above goes through cescan and cescan lua; the program keeps running after all frontends detach (GUI not run)"
+    }
+   }
+  },
+  {
+   "id": "renpy",
+   "group": "Game engines",
+   "name": "Ren'Py 8 (CPython 3)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/renpy_game_gate.py in tools/check-engines.sh (test/engines/renpy_game on the renpy.org 8.6.1 SDK, Podman, Xvfb): attaches to the running game and finds its CPython interpreter and the game's own module (wolfce-cli python lists it); a module that is not there is refused"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/renpy_game_gate.py on the renpy.org 8.6.1 SDK (Podman, Xvfb), local 2026-11-25: reads ints, a string, a bool and a float by name and a counter that moves; changes the float in place through wolfce-cli python --set, Lua pythonSetValue and the Appearance Finder, and the game prints each change; failure: an int and a string are refused with the reason (shared, immutable objects) and keep their values. A float the game reassigns is a new object, so it cannot be frozen by address"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/renpy_game_gate.py in tools/check-engines.sh (test/engines/renpy_game on the renpy.org 8.6.1 SDK, Podman, Xvfb): wolfce-cli python, Lua pythonVariables, and the GUI (gui_engines_smoke: the Ren'Py / Python browser shows the values, the Appearance Finder finds skin_tone by name and changes it)"
+    }
+   }
+  },
+  {
+   "id": "renpy7",
+   "group": "Game engines",
+   "name": "Ren'Py 7 (CPython 2)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/renpy_game_gate.py in tools/check-engines.sh (test/engines/renpy_game on the renpy.org 7.8.7 SDK (Python 2.7, UCS-2), Podman, Xvfb): attaches to the running game and finds its CPython interpreter and the game's own module (wolfce-cli python lists it); a module that is not there is refused"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/renpy_game_gate.py on the renpy.org 7.8.7 SDK (Python 2.7, Podman, Xvfb), local 2026-11-25: reads ints, a string, a bool and a float by name and a counter that moves; changes the float in place through wolfce-cli python --set, Lua pythonSetValue and the Appearance Finder, and the game prints each change; failure: an int and a string are refused with the reason (shared, immutable objects) and keep their values. A float the game reassigns is a new object, so it cannot be frozen by address"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/renpy_game_gate.py in tools/check-engines.sh (test/engines/renpy_game on the renpy.org 7.8.7 SDK (Python 2.7, UCS-2), Podman, Xvfb): wolfce-cli python, Lua pythonVariables, and the GUI (gui_engines_smoke: the Ren'Py / Python browser shows the values, the Appearance Finder finds skin_tone by name and changes it)"
+    }
+   }
+  },
+  {
+   "id": "pygame",
+   "group": "Game engines",
+   "name": "Pygame (CPython 3)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine pygame in tools/check-engines.sh (test/engines/pygame_game.py on Arch Linux's python-pygame, Podman, Xvfb): attaches to the running game and finds its CPython interpreter and the game's own module (wolfce-cli python lists it); a module that is not there is refused"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine pygame (Arch Linux's python-pygame, Podman, Xvfb), local 2026-11-25: reads ints, a string, a bool and a float by name and a counter that moves; changes the float in place through wolfce-cli python --set, Lua pythonSetValue and the Appearance Finder, and the game prints each change; failure: an int and a string are refused with the reason (shared, immutable objects) and keep their values. A float the game reassigns is a new object, so it cannot be frozen by address"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the Python interpreter and the game's variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine pygame in tools/check-engines.sh (test/engines/pygame_game.py on Arch Linux's python-pygame, Podman, Xvfb): wolfce-cli python, Lua pythonVariables, and the GUI (gui_engines_smoke: the Ren'Py / Python browser shows the values, the Appearance Finder finds skin_tone by name and changes it)"
+    }
+   }
+  },
+  {
+   "id": "monogame",
+   "group": "Game engines",
+   "name": "MonoGame (.NET)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine monogame in tools/check-engines.sh (test/engines/xna_game on MonoGame.Framework.DesktopGL 3.8.2 from NuGet, .NET 10 under Xvfb, Podman): Lua getDotNetDataCollector reaches the game's CoreCLR through its own DAC: the game's module, its classes, the Player's fields with offsets, the static Hero and the one live Player object"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine monogame in tools/check-engines.sh (test/engines/xna_game on MonoGame.Framework.DesktopGL 3.8.2 from NuGet, .NET 10 under Xvfb, Podman): reads Money, SkinTone, XNA's packed Color and a frame counter that moves; writes Money from Lua, SkinTone through set_appearance and through the Appearance Finder, and the game prints each change"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine monogame in tools/check-engines.sh (test/engines/xna_game on MonoGame.Framework.DesktopGL 3.8.2 from NuGet, .NET 10 under Xvfb, Podman): Lua getDotNetDataCollector, wolfce-cli mcp find_appearance and set_appearance (refused without --allow-writes), and the GUI's Appearance Finder (gui_engines_smoke --look) find SkinTone and HairColor by name and change SkinTone"
+    }
+   }
+  },
+  {
+   "id": "fna",
+   "group": "Game engines",
+   "name": "FNA (.NET)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine fna in tools/check-engines.sh (test/engines/xna_game on the FNA 26.11 release, FNA3D and FAudio built from it, .NET 10 under Xvfb, Podman): Lua getDotNetDataCollector reaches the game's CoreCLR through its own DAC: the game's module, its classes, the Player's fields with offsets, the static Hero and the one live Player object"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine fna in tools/check-engines.sh (test/engines/xna_game on the FNA 26.11 release, FNA3D and FAudio built from it, .NET 10 under Xvfb, Podman): reads Money, SkinTone, XNA's packed Color and a frame counter that moves; writes Money from Lua, SkinTone through set_appearance and through the Appearance Finder, and the game prints each change"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine fna in tools/check-engines.sh (test/engines/xna_game on the FNA 26.11 release, FNA3D and FAudio built from it, .NET 10 under Xvfb, Podman): Lua getDotNetDataCollector, wolfce-cli mcp find_appearance and set_appearance (refused without --allow-writes), and the GUI's Appearance Finder (gui_engines_smoke --look) find SkinTone and HairColor by name and change SkinTone"
+    }
+   }
+  },
+  {
+   "id": "love",
+   "group": "Game engines",
+   "name": "LÖVE (LuaJIT)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine love in tools/check-engines.sh (test/engines/love_game on Arch Linux's love 11.5, LuaJIT 2.1 GC64, Xvfb, Podman): finds the game's main LuaJIT state (analysis/luajit_reader, no symbols) and its globals; a table that is not there is refused"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine love in tools/check-engines.sh (test/engines/love_game on Arch Linux's love 11.5, LuaJIT 2.1 GC64, Xvfb, Podman): reads numbers, a string, a boolean, nested and array tables and a frame counter that moves; writes a number and a boolean in their table slots (CLI --set, Lua luajitSetValue, set_appearance, the browser), the game prints each change; a string and a non-number are refused"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine love in tools/check-engines.sh (test/engines/love_game on Arch Linux's love 11.5, LuaJIT 2.1 GC64, Xvfb, Podman): wolfce-cli luajit, Lua luajitVariables and luajitSetValue, wolfce-cli mcp find_appearance and set_appearance, and the GUI (gui_engines_smoke --luajit: the LÖVE / Lua browser and the Appearance Finder find player.skin_tone and change it)"
+    }
+   }
+  },
+  {
+   "id": "defold",
+   "group": "Game engines",
+   "name": "Defold (LuaJIT)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine defold in tools/check-engines.sh (test/engines/defold_game built by Defold 1.14.1's bob.jar from its GitHub release, run on its dmengine, LuaJIT 2.1 GC64, Xvfb, Podman): finds the game's main LuaJIT state (analysis/luajit_reader, no symbols) and its globals; a table that is not there is refused"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine defold in tools/check-engines.sh (test/engines/defold_game built by Defold 1.14.1's bob.jar from its GitHub release, run on its dmengine, LuaJIT 2.1 GC64, Xvfb, Podman): reads numbers, a string, a boolean, nested and array tables and a frame counter that moves; writes a number and a boolean in their table slots (CLI --set, Lua luajitSetValue, set_appearance, the browser), the game prints each change; a string and a non-number are refused"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the LuaJIT globals and tables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine defold in tools/check-engines.sh (test/engines/defold_game built by Defold 1.14.1's bob.jar from its GitHub release, run on its dmengine, LuaJIT 2.1 GC64, Xvfb, Podman): wolfce-cli luajit, Lua luajitVariables and luajitSetValue, wolfce-cli mcp find_appearance and set_appearance, and the GUI (gui_engines_smoke --luajit: the LÖVE / Lua browser and the Appearance Finder find player.skin_tone and change it)"
+    }
+   }
+  },
+  {
+   "id": "godot4",
+   "group": "Game engines",
+   "name": "Godot 4",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/godot_gate.py in tools/check-engines.sh (test/godot_probe on the official Godot 4.7.2 Linux build (headless), Podman): finds ObjectDB without addresses, names the nodes' classes from RTTI and their names; a node or variable that is not there is refused (wolfce-cli godot, Lua godotFindNode, the agent tools)"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/godot_gate.py in tools/check-engines.sh (test/godot_probe on the official Godot 4.7.2 Linux build (headless), Podman): reads the player's script variables (int, float, String, Array items, Dictionary values) at their addresses; writes health through its address and skin_tone through set_appearance and the Appearance Finder, and the game prints each change"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/godot_gate.py in tools/check-engines.sh (test/godot_probe on the official Godot 4.7.2 Linux build (headless), Podman): wolfce-cli godot (--find, --members), Lua (godotFindNode, godotMembers, godotMemberAddress, godotObjects, godotRegister), the agent tools (godot_nodes, godot_variables, find_appearance, set_appearance) and the GUI (gui_godot_smoke --pid: the Godot browser and the Appearance Finder)"
+    }
+   }
+  },
+  {
+   "id": "godot3",
+   "group": "Game engines",
+   "name": "Godot 3",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/godot_gate.py in tools/check-engines.sh (test/godot3_probe on the official Godot 3.6.3 Linux build (linux_headless), Podman): finds ObjectDB without addresses, names the nodes' classes from RTTI and their names; a node or variable that is not there is refused (wolfce-cli godot, Lua godotFindNode, the agent tools)"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/godot_gate.py in tools/check-engines.sh (test/godot3_probe on the official Godot 3.6.3 Linux build (linux_headless), Podman): reads the player's script variables (int, float, String, Array items, Dictionary values) at their addresses; writes health through its address and skin_tone through set_appearance and the Appearance Finder, and the game prints each change"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (Godot's objects, nodes and GDScript variables); scans, code, injection, calls, find-what-writes and the debugger on the game's process are the Native Linux row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/godot_gate.py in tools/check-engines.sh (test/godot3_probe on the official Godot 3.6.3 Linux build (linux_headless), Podman): wolfce-cli godot (--find, --members), Lua (godotFindNode, godotMembers, godotMemberAddress, godotObjects, godotRegister), the agent tools (godot_nodes, godot_variables, find_appearance, set_appearance) and the GUI (gui_godot_smoke --pid: the Godot browser and the Appearance Finder)"
+    }
+   }
+  },
+  {
+   "id": "godot-csharp",
+   "group": "Game engines",
+   "name": "Godot 4 C# (.NET)",
+   "cells": {
+    "C1": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine godotcs in tools/check-engines.sh (test/godot_csharp_probe built with Godot.NET.Sdk 4.7.2 from NuGet, run on the official Godot 4.7.2 .NET build, .NET 10, Podman): the game's .NET runtime found and its assembly (loaded from bytes) named by its metadata; the Player class, its fields, the static and the one live object through Lua's getDotNetDataCollector"
+    },
+    "C2": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine godotcs in tools/check-engines.sh (test/godot_csharp_probe built with Godot.NET.Sdk 4.7.2 from NuGet, run on the official Godot 4.7.2 .NET build, .NET 10, Podman): reads Health, Money, SkinTone and Godot's float Color; writes Health from Lua, SkinTone through set_appearance and the Appearance Finder, and the game prints each change; set_appearance without --allow-writes is refused"
+    },
+    "C3": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C4": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C5": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C6": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C7": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C8": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C9": {
+     "state": "n/a",
+     "evidence": "this row is the engine's own state read by name (the game's .NET classes and fields); scans, code, injection, calls, find-what-writes and the debugger on a .NET process are the CoreCLR (.NET) row's"
+    },
+    "C10": {
+     "state": "V",
+     "evidence": "test/engine_games_gate.py --engine godotcs in tools/check-engines.sh (test/godot_csharp_probe built with Godot.NET.Sdk 4.7.2 from NuGet, run on the official Godot 4.7.2 .NET build, .NET 10, Podman): Lua getDotNetDataCollector, wolfce-cli mcp find_appearance and set_appearance, and the GUI's Appearance Finder (gui_engines_smoke --look)"
+    }
+   }
+  }
+ ]
+}

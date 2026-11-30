@@ -1,0 +1,7 @@
+cheats = 2
+cheat0_desc = "DS offset"
+cheat0_code = "D3000000 02100000+DC000000 00000100+90000000 0000FFFB+00000010 00000005+D2000000 00000000"
+cheat0_enable = false
+cheat1_desc = "Master System lives"
+cheat1_code = "00C0-1E05+AR:74345000 00000010+04345678 00000001"
+cheat1_enable = true

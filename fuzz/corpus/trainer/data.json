@@ -1,0 +1,1 @@
+{"format":"wolfce-trainer","version":1,"title":"Test","author":"","made":"","wolfce":"1.2.0","programs":["game"],"cheats":[{"name":"Health","hotkey":"F1","freeze":{"module":"game","offset":4096,"path":[16,8],"bytes":"f4010000"}}]}

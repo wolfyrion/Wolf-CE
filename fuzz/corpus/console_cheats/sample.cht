@@ -1,0 +1,6 @@
+cheats = 2
+cheat0_desc = "Lives"
+cheat0_code = "7E0DBE63+7E0DBF09"
+cheat0_enable = true
+cheat1_desc = "GS"
+cheat1_code = "8033B21E 0008"

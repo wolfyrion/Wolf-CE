@@ -1,0 +1,8 @@
+# The console emulators Wolf CE is checked against (tools/check-emulators.sh):
+# RetroArch with its cores, standalone emulators, Xvfb, and the libraries
+# Wolf CE itself needs. Test programs come from test/emulator_roms.py.
+FROM docker.io/library/archlinux:latest
+RUN pacman -Syu --noconfirm --needed retroarch libretro-snes9x libretro-genesis-plus-gx libretro-mgba libretro-flycast \
+    libretro-ppsspp libretro-melonds libretro-mupen64plus-next libretro-bsnes libretro-mame libretro-beetle-psx libretro-nestopia libretro-gambatte libretro-beetle-pce-fast \
+    snes9x mupen64plus mame dosbox ppsspp mgba-sdl desmume dolphin-emu xorg-server-xvfb python gdb procps-ng which qt6-base capstone elfutils \
+    && pacman -Scc --noconfirm

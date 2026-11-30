@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0" stop-color="#2a0a10"/>
+      <stop offset="1" stop-color="#0c0305"/>
+    </radialGradient>
+    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff3355"/>
+      <stop offset="0.55" stop-color="#dc143c"/>
+      <stop offset="1" stop-color="#8b0a1e"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff4d6a"/>
+      <stop offset="1" stop-color="#7a0818"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- badge -->
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="none" stroke="url(#ring)" stroke-width="14"/>
+
+  <!-- head silhouette -->
+  <path fill="url(#fur)" d="M256,150 L205,160 L130,62 L118,200 L90,265 L126,300 L108,338 L178,374 L218,428 L256,456 L294,428 L334,374 L404,338 L386,300 L422,265 L394,200 L382,62 L307,160 Z"/>
+
+  <!-- inner ears -->
+  <path fill="#4a0510" d="M140,96 L196,166 L132,194 Z"/>
+  <path fill="#4a0510" d="M372,96 L316,166 L380,194 Z"/>
+
+  <!-- cheek shadows -->
+  <path fill="#9e0c24" d="M90,265 L168,246 L180,272 L200,362 L178,374 L108,338 L126,300 Z"/>
+  <path fill="#9e0c24" d="M422,265 L344,246 L332,272 L312,362 L334,374 L404,338 L386,300 Z"/>
+
+  <!-- forehead blaze and muzzle highlights -->
+  <path fill="#ff5c78" d="M256,160 L234,292 L256,332 L278,292 Z"/>
+  <path fill="#f02a4c" d="M234,292 L200,362 L236,400 L256,392 L276,400 L312,362 L278,292 L256,332 Z"/>
+  <path fill="#b30f2b" d="M200,362 L218,428 L256,456 L294,428 L312,362 L276,400 L256,392 L236,400 Z"/>
+
+  <!-- nose -->
+  <path fill="#1a0306" d="M234,398 L278,398 L256,426 Z"/>
+
+  <!-- eyes -->
+  <g filter="url(#glow)" fill="#ffe3e8">
+    <path d="M166,248 L228,262 L206,280 L176,270 Z"/>
+    <path d="M346,248 L284,262 L306,280 L336,270 Z"/>
+  </g>
+</svg>

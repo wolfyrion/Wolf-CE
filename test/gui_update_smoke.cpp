@@ -582,6 +582,31 @@ int main(int argc, char** argv) {
             std::printf("    live: %s\n", qPrintable(liveList.status()));
             check("live: a repository without a list answers 404, and the window says so", liveList.status().contains("404"));
         }
+        // And the list itself: it is fetched and read, and its first table is
+        // downloaded, checked against the list and saved.
+        if (qEnvironmentVariable("WOLFCE_UPDATE_LIVE") == "1") {
+            QTemporaryDir liveTables;
+            ce::gui::TableBrowserDialog theList("");
+            theList.setFolder(liveTables.path());
+            QString livePath;
+            QObject::connect(&theList, &ce::gui::TableBrowserDialog::tableDownloaded, [&](const QString& path, const QString&) { livePath = path; });
+            theList.refresh();
+            auto settle = [&](const char* word) {
+                for (int i = 0; i < 6000 && theList.status().contains(word); ++i) {
+                    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+                    QThread::msleep(5);
+                }
+            };
+            settle("Fetching");
+            std::printf("    live: %s\n", qPrintable(theList.status()));
+            check("live: the shared tables list is fetched and read", theList.status().contains("table(s)") && theList.listed() >= 1);
+            if (theList.listed() >= 1) {
+                theList.downloadSelected();
+                settle("Downloading");
+                std::printf("    live: %s\n", qPrintable(theList.status()));
+                check("live: its first table is downloaded, matches the list and is saved", !livePath.isEmpty() && QFile::exists(livePath));
+            }
+        }
         // Without a fetch of its own, a test run does not use the network.
         ce::gui::TableBrowserDialog quiet("");
         quiet.refreshOnOpen();

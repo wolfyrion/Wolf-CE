@@ -3687,6 +3687,27 @@ void test_app_update() {
                               plain && !ce::checksumSigned(pair->publicKey, named, ce::sign::toHex(*plain));
         printf("  a release's checksum is signed by its publisher; another key, another text and a trainer's signature are refused: %s\n",
                signedOk ? "OK" : "FAILED");
+        // A "key" that is a point of small order (all zero bytes is one) would
+        // accept signatures anyone can write: no message verifies under it,
+        // whichever such signature is tried (found by fuzz_app_update).
+        {
+            const ce::sign::PublicKey zero{};
+            ce::sign::PublicKey one{};
+            one[0] = 1;
+            ce::sign::Signature zeros{}, neutral{};
+            neutral[0] = 1;
+            int accepted = 0;
+            for (int i = 0; i < 256; ++i) {
+                const std::vector<uint8_t> message{static_cast<uint8_t>(i), 0x5a};
+                for (const auto& weak : {zero, one})
+                    for (const auto& forged : {zeros, neutral})
+                        if (ce::sign::verify(weak, message, forged)) ++accepted;
+            }
+            const std::string fuzzed = "\t" + std::string(128, '0') + "\t\t";
+            printf("  a public key of small order verifies nothing, also not a signature of zeros: %s\n",
+                   accepted == 0 && !ce::checksumSigned(ce::ReleaseKey{}, fuzzed, fuzzed) && signedOk ? "OK" : "FAILED");
+            if (accepted) printf("    %d forged signatures were accepted\n", accepted);
+        }
         const bool names = ce::checksumNames(named, "WolfCE-2.3.0-x86_64.AppImage") && !ce::checksumNames(named, "WolfCE-2.2.0-x86_64.AppImage") &&
                            !ce::checksumNames(named, "") && !ce::checksumNames(named + named, "WolfCE-2.3.0-x86_64.AppImage") &&
                            ce::checksumNames(std::string(64, 'a') + " *file.deb\n", "file.deb") && !ce::checksumNames("short", "short") &&

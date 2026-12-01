@@ -105,11 +105,32 @@ std::optional<Signature> sign(const SecretKey& secret, const std::vector<uint8_t
     return sig;
 }
 
-bool verify(const PublicKey& pub, const std::vector<uint8_t>& message, const Signature& signature) {
+namespace {
+bool verifyRaw(const PublicKey& pub, const uint8_t* message, size_t size, const Signature& signature) {
     Pkey key(EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, pub.data(), pub.size()));
     Ctx ctx(EVP_MD_CTX_new());
     if (!key || !ctx || EVP_DigestVerifyInit(ctx.get(), nullptr, nullptr, nullptr, key.get()) != 1) return false;
-    return EVP_DigestVerify(ctx.get(), signature.data(), signature.size(), message.data(), message.size()) == 1;
+    return EVP_DigestVerify(ctx.get(), signature.data(), signature.size(), message, size) == 1;
+}
+
+// A public key that is no key: one of the curve's few points of small order
+// (all zero bytes is one). For such a "key" a signature anyone can write,
+// the neutral point and zero, verifies for one message in eight or more,
+// and OpenSSL does not refuse it. Found by fuzz_app_update. A real key
+// never verifies that signature, so it is the test: 128 messages miss a
+// weak key with a chance below one in ten million.
+bool weakPublicKey(const PublicKey& pub) {
+    Signature neutral{};
+    neutral[0] = 1;   // R: the neutral point (y = 1); S: zero
+    for (uint8_t i = 0; i < 128; ++i)
+        if (verifyRaw(pub, &i, 1, neutral)) return true;
+    return false;
+}
+} // namespace
+
+bool verify(const PublicKey& pub, const std::vector<uint8_t>& message, const Signature& signature) {
+    if (weakPublicKey(pub)) return false;
+    return verifyRaw(pub, message.data(), message.size(), signature);
 }
 
 std::optional<Digest> sha256(const uint8_t* data, size_t size) {

@@ -99,3 +99,21 @@ Read from the files on 2026-11-29 (no game was started):
 Open: each of the others on the running game (offline): the live objects of the player's class and a value in
 one. Cyberpunk 2077: where its script fields sit in memory (its own type
 system at run time), which needs the game running.
+
+Cyberpunk 2077 live objects, 1 December 2026 (2.2.6, the game at its main
+menu; no save could be loaded: the desktop was locked).
+`red4 <pid> --class C --objects` is not yet a list of objects. For
+`gameuiMenuGameController` it named 20 places that hold the class
+record's address, and reading them shows three other things: class
+records inside the program (0x1450xxxxx: another class's record naming
+this one), property records (for `PlayerPuppet`, 0x30 apart, each naming
+its owner class), and a chain of 0x2E0-byte records on the heap
+(`{previous record, 0x2E0, 0x143577C60, 0, class, two 64-bit name
+hashes, ...}`, the class at +0x20), which is a per-class table of the
+menu system and not instances. None of the places has a vtable of the
+program 0x30 before the class address, where a scripted object would
+keep it (`IScriptable`: vtable at +0, the class at +0x30). Next step,
+with a save loaded: find the player through the game's own lists (an
+object's vtable is in the program; an instance of a native class does
+not store its class record), and leave places inside the program's image
+out of `--objects`.

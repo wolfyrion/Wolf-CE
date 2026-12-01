@@ -41,6 +41,12 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.7" date="2026-12-01">
+      <description>
+        <p>A public key that is no real key (a point of small order) is
+        refused when a signature is checked.</p>
+      </description>
+    </release>
     <release version="2.2.6" date="2026-12-01">
       <description>
         <p>Shared tables: a public list of checked tables, searched by

@@ -3,6 +3,15 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.7: a weak signing key is refused (2026-12-01)
+
+- Signatures: a public key that is one of the curve's points of small
+  order (a key of zero bytes is one) is refused. With such a "key" a
+  signature anyone can write verified for some messages. The key Wolf CE
+  trusts for its releases is a real one, and a trainer's signer is a key
+  you chose, so nothing signed so far is affected. Found by the fuzzer of
+  the update reader.
+
 ## v2.2.6: shared tables, Dolphin as a core, the newer mGBA (2026-12-01)
 
 - Shared tables: File > Browse Shared Tables... searches a public list of

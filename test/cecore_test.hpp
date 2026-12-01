@@ -269,6 +269,7 @@ void test_eflags_decode();
 void test_guest_view();
 void test_console_ram_layout();
 void test_table_catalog();
+void test_lua_last_ce_functions();
 void test_console_cheats();
 void test_console_cheats_newer();
 void test_cheat_table_json();

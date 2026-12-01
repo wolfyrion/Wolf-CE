@@ -63,20 +63,35 @@ std::expected<Red4ClassLayout, std::string> readRed4ClassLayout(ProcessHandle& p
 /// `limit`): an object of the class holds one near its start.
 std::vector<uintptr_t> findRed4ClassReferences(ProcessHandle& process, uintptr_t classAddress, size_t limit = 200);
 
-struct Red4Objects {
-    uint32_t classSlot = 0;             // where an object holds the pointer to its class record
-    std::vector<uintptr_t> objects;     // where each object begins
+/// One object of a scripted class. Its script fields are not in the object
+/// itself: they are in its value holder, at the offsets the class record
+/// names (red4FieldAddress).
+struct Red4Object {
+    uintptr_t address = 0;   // where the object begins (its vtable)
+    uintptr_t holder = 0;    // its value holder, 0 when it has none
+    bool live = false;       // it points to itself at +8; the class's default object does not
 };
 
-/// The live objects of the class whose record is at `classAddress`. An
-/// object begins with a pointer into the game's program (its vtable, in one
-/// of `programRanges`) and holds the class record's address a few words in.
-/// Which word is not assumed: it is the distance, of at most 0x80 bytes,
-/// at which most places that hold the class's address have such a pointer
-/// before them. Empty when no distance fits at least half of the places.
-/// The records of derived classes, which hold the class's address too, are
-/// not objects: they begin with the same word as the class record.
+struct Red4Objects {
+    uint32_t classSlot = 0x30;          // where an object holds the pointer to its class record
+    std::vector<Red4Object> objects;    // the live ones first
+    size_t places = 0;                  // how many places hold the class record's address at all
+};
+
+/// The objects of the class whose record is at `classAddress`, as REDengine 4
+/// lays them out (checked on Cyberpunk 2077 2.x with a save loaded):
+///   +0x00 the vtable, a pointer into the game's program (`programRanges`)
+///   +0x08 a pointer to the object itself (zero on the class's default object)
+///   +0x30 the class record
+///   +0x38 the value holder with the script fields
+/// Most places that hold the class's address are not objects: its property
+/// records, the records of derived classes (they begin with the same word
+/// as the class record) and script code. Only a place on an 8-byte boundary
+/// with a program pointer 0x30 before it is an object. At most `limit`.
 Red4Objects findRed4Objects(ProcessHandle& process, uintptr_t classAddress,
                             const std::vector<std::pair<uintptr_t, uintptr_t>>& programRanges, size_t limit = 200);
+/// Where a script field of `object` is: its value holder plus the field's
+/// offset; 0 when the object has no holder.
+uintptr_t red4FieldAddress(const Red4Object& object, uint32_t offset);
 
 } // namespace ce

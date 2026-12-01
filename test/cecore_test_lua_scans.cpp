@@ -5318,3 +5318,31 @@ void test_lua_ce_type_numbers() {
            ok ? "OK" : "FAILED");
     if (!ok) printf("    %s\n", error.c_str());
 }
+
+void test_lua_last_ce_functions() {
+    printf("\n── Test: the last Cheat Engine Lua functions ──\n");
+    // createRegion, registerBinUtil, getCEServerInterface, getCodeFilter,
+    // getHotkeyHandlerThread, resetLuaState, and the structure form's
+    // members that celua.txt writes at the start of a line.
+    LuaEngine engine;
+    const std::string error = engine.execute(R"lua(
+local ok = {}
+local r = createRegion(); r.addRectangle(0, 0, 10, 10); r.addPolygon({{20,0},{30,0},{20,10}})
+ok.region = r.containsPoint(5, 5) and r.containsPoint(21, 2) and not r.containsPoint(15, 15) and r:containsPoint(5,5)
+ok.binutil = registerBinUtil({Name = "arm", Architecture = "arm"}) == 1 and #getRegisteredBinUtils() == 1 and not pcall(registerBinUtil, {Name = "x"})
+local s = getCEServerInterface(); ok.server = s.connected == false and type(s.getOptionList()) == "table" and select(2, s.enumFiles()) ~= nil
+ok.codefilter = getCodeFilter().Count == 0 and getCodeFilter().isInList(0x1000) == false
+local h = getHotkeyHandlerThread(); h.state = 2; ok.hotkeys = hotkeyHandlerState() == 2 and not pcall(function() h.state = 7 end); h.state = 0
+myGlobal = 5; local oldPrint = print; print = function() end
+local n = resetLuaState(); ok.reset = myGlobal == nil and print == oldPrint and n >= 2
+local f = createStructureForm(0x1000, "g", nil); local c = f.addColumn(); c.focus(); local g = f.addGroup(); g.addColumns(); f.structChange()
+ok.members = c.Focused and f.GroupCount == 2 and f.ColumnCount == 3
+local all = true
+for k, v in pairs(ok) do if not v then error("failed: " .. k) end all = all and v end
+assert(all, "a check failed")
+)lua");
+    printf("  region, binutils, server interface, code filter, hotkey state, Lua state reset, structure form members: %s\n",
+           error.empty() ? "OK" : "FAILED");
+    if (!error.empty()) printf("    %s\n", error.c_str());
+}
+

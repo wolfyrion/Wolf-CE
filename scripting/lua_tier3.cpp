@@ -337,6 +337,134 @@ function enumStructureForms()
   return list
 end
 
+-- createRegion(): CE's Region, a shape made of rectangles and polygons.
+-- Wolf CE keeps the shapes (Rectangles, Polygons) and answers containsPoint.
+function createRegion()
+  local r = {Rectangles = {}, Polygons = {}}
+  r.addRectangle = function(a, x1, y1, x2, y2)
+    if a ~= r then x1, y1, x2, y2 = a, x1, y1, x2 end
+    table.insert(r.Rectangles, {math.min(x1, x2), math.min(y1, y2), math.max(x1, x2), math.max(y1, y2)})
+  end
+  r.addPolygon = function(a, points)
+    if a ~= r then points = a end
+    if type(points) ~= "table" or #points < 3 then error("addPolygon: a table of at least three {x, y} points") end
+    local copy = {}
+    for i, p in ipairs(points) do copy[i] = {p[1] or p.x, p[2] or p.y} end
+    table.insert(r.Polygons, copy)
+  end
+  r.containsPoint = function(a, x, y)
+    if a ~= r then x, y = a, x end
+    for _, q in ipairs(r.Rectangles) do
+      if x >= q[1] and x < q[3] and y >= q[2] and y < q[4] then return true end
+    end
+    for _, poly in ipairs(r.Polygons) do
+      local inside, j = false, #poly
+      for i = 1, #poly do
+        local xi, yi, xj, yj = poly[i][1], poly[i][2], poly[j][1], poly[j][2]
+        if ((yi > y) ~= (yj > y)) and (x < (xj - xi) * (y - yi) / (yj - yi) + xi) then inside = not inside end
+        j = i
+      end
+      if inside then return true end
+    end
+    return false
+  end
+  r.destroy = function() r.Rectangles, r.Polygons = {}, {} end
+  return r
+end
+
+-- registerBinUtil(config): CE adds a binutils toolset (objdump and as for
+-- another processor) to its memory viewer. Wolf CE has its own assembler
+-- and disassembler; the toolsets are kept, checked as CE checks them, and
+-- listed by getRegisteredBinUtils().
+local binUtils = {}
+function registerBinUtil(config)
+  if type(config) ~= "table" then error("registerBinUtil: a table with Name and Architecture") end
+  if type(config.Architecture) ~= "string" or config.Architecture == "" then
+    error("registerBinUtil: Architecture is required (objdump -m<architecture>)")
+  end
+  local entry = {}
+  for k, v in pairs(config) do entry[k] = v end
+  entry.Name = entry.Name or entry.Architecture
+  table.insert(binUtils, entry)
+  return #binUtils
+end
+function getRegisteredBinUtils()
+  local list = {}
+  for i, b in ipairs(binUtils) do list[i] = b end
+  return list
+end
+
+-- getCEServerInterface(): the server Wolf CE is connected to (connectToCEServer).
+-- connected and path answer from the connection; the file and option
+-- requests of CE's own server are not part of Wolf CE's protocol and
+-- return nil and why.
+function getCEServerInterface()
+  local why = "not part of Wolf CE's server protocol"
+  local i = {Option = {}}
+  i.getOptionList = function() return {} end
+  i.getCurrentPath = function() return getCEServerPath and getCEServerPath() or nil end
+  for _, name in ipairs({"setCurrentPath", "enumFiles", "createDir", "deleteFile", "getFilePermission", "setFilePermission"}) do
+    i[name] = function() return nil, why end
+  end
+  return setmetatable(i, {__index = function(_, k)
+    if k == "connected" then return isConnectedToCEServer and isConnectedToCEServer() or false end
+    if k == "path" then return getCEServerPath and getCEServerPath() or "" end
+  end})
+end
+
+-- getCodeFilter(): CE's code filter form (addresses of code that ran).
+-- Wolf CE has no such form: an empty list that answers isInList.
+local codeFilter
+function getCodeFilter()
+  if not codeFilter then
+    codeFilter = {Count = 0, Visible = false, Caption = "Code Filter"}
+    codeFilter.isInList = function() return false end
+    codeFilter.show = function() codeFilter.Visible = true end
+    codeFilter.hide = function() codeFilter.Visible = false end
+  end
+  return codeFilter
+end
+
+-- getHotkeyHandlerThread(): the thread CE handles hotkeys on. state: 0 all
+-- hotkeys, 1 memory record hotkeys only, 2 all but memory records, 3 none.
+-- Wolf CE's GUI reads it through hotkeyHandlerState() before it runs a hotkey.
+local hotkeyState = 0
+local hotkeyThread
+function getHotkeyHandlerThread()
+  if not hotkeyThread then
+    hotkeyThread = setmetatable({Name = "HotkeyHandlerThread"}, {
+      __index = function(_, k) if k == "state" or k == "State" then return hotkeyState end end,
+      __newindex = function(t, k, v)
+        if k == "state" or k == "State" then
+          v = math.tointeger(v)
+          if not v or v < 0 or v > 3 then error("state is 0, 1, 2 or 3") end
+          hotkeyState = v
+        else rawset(t, k, v) end
+      end})
+  end
+  return hotkeyThread
+end
+function hotkeyHandlerState() return hotkeyState end
+
+-- resetLuaState(): in CE a new Lua state for what runs next (the old one is
+-- not freed). Wolf CE keeps one state: the globals a table or script added
+-- since Wolf CE started are removed and the ones it replaced come back, so
+-- what runs next sees a fresh state. Returns how many globals were reset.
+local startGlobals
+function __wolfce_markLuaStateStart()
+  startGlobals = {}
+  for k, v in pairs(_G) do startGlobals[k] = v end
+end
+function resetLuaState()
+  if not startGlobals then return 0 end
+  local changed = {}
+  for k, v in pairs(_G) do if startGlobals[k] ~= v then changed[#changed + 1] = k end end
+  for k in pairs(startGlobals) do if rawget(_G, k) == nil then changed[#changed + 1] = k end end
+  for _, k in ipairs(changed) do rawset(_G, k, startGlobals[k]) end
+  collectgarbage()
+  return #changed
+end
+
 -- Hooks that structure and disassembler extensions register (UE tools,
 -- .NET dissectors). They are kept so those scripts load; the native
 -- structure dissector does not call them.

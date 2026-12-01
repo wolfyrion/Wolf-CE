@@ -3,6 +3,25 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.8: Cyberpunk 2077 objects, the last Cheat Engine Lua functions (2026-12-02)
+
+- Cyberpunk 2077: `wolfce-cli red4 <pid> --class C --objects` lists the
+  class's objects as the engine lays them out, the live ones first, and
+  reads their script fields from where they really are (the object's
+  value holder). Before, it listed places that only name the class. The
+  rule was found and checked on the running game with a save loaded: one
+  live `PlayerPuppet` among 615 places that name the class.
+- Lua: the last Cheat Engine functions Wolf CE lacked: `createRegion`,
+  `registerBinUtil`, `getCEServerInterface`, `getCodeFilter`,
+  `getHotkeyHandlerThread` (its `state` pauses hotkeys), `resetLuaState`,
+  and in the window `createDiagram` and `createVirtualStringTree`. The
+  compatibility audit lists none missing now (docs/LUA_COMPAT.md).
+- Cyberpunk 2077 in the C++ class browser: expanding a class lists its
+  objects first, live ones at the top, each with the values of its number
+  fields; right-click a value to add it to the address list. The AI
+  assistant's and the MCP server's `rtti_objects` gives the same for a
+  Cyberpunk class.
+
 ## v2.2.7: a weak signing key is refused (2026-12-01)
 
 - Signatures: a public key that is one of the curve's points of small

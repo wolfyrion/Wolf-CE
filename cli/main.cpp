@@ -3439,15 +3439,20 @@ static int cmd_red4(int argc, char** argv) {
         // The objects themselves, when the places agree on where an object
         // begins, with the numbers in their named fields.
         const auto live = ce::findRed4Objects(proc, layout->classAddress, ce::unrealModuleRanges(proc), 20);
-        printf("\n%zu object(s)%s", live.objects.size(), live.objects.empty() ? " (no common distance from a program pointer to the class's address)\n" : "");
-        if (!live.objects.empty()) printf(", the class's address at +%X of each:\n", live.classSlot);
-        for (size_t i = 0; i < live.objects.size(); ++i) {
-            printf("  0x%lx\n", static_cast<unsigned long>(live.objects[i]));
-            if (i >= 3) continue;   // the fields of the first three
+        size_t alive = 0;
+        for (const auto& object : live.objects) alive += object.live ? 1 : 0;
+        printf("\n%zu object(s), %zu of them live, among %zu place(s) that hold the class record's address%s\n", live.objects.size(), alive,
+               live.places, live.objects.empty() ? " (none begins with a pointer into the program 0x30 before it; is a save loaded?)" : ":");
+        size_t shown = 0;
+        for (const auto& object : live.objects) {
+            printf("  0x%lx  %s, values at 0x%lx\n", static_cast<unsigned long>(object.address),
+                   object.live ? "live" : "not live (the class's default object, or one being made)", static_cast<unsigned long>(object.holder));
+            if (!object.holder || shown++ >= 3) continue;   // the fields of the first three
             for (const auto& field : layout->fields) {
                 if (field.type != "Float" && field.type != "Int32" && field.type != "Uint32" && field.type != "Bool") continue;
                 uint32_t raw = 0;
-                if (proc.read(live.objects[i] + field.offset, &raw, 4).value_or(0) != 4) continue;
+                const uintptr_t at = ce::red4FieldAddress(object, field.offset);
+                if (!at || proc.read(at, &raw, 4).value_or(0) != 4) continue;
                 float asFloat;
                 std::memcpy(&asFloat, &raw, 4);
                 if (field.type == "Float") printf("      +%-5X %-40s %g\n", field.offset, field.name.c_str(), static_cast<double>(asFloat));

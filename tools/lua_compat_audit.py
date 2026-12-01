@@ -36,11 +36,21 @@ DUMP = ('local stub={} for _,n in ipairs(rawget(_G,"ce_unavailable_on_linux") or
         'io.write(table.concat(t,"\\n"))')
 
 
+# Lines of celua.txt that look like global functions but are not: class
+# headings ("ModuleLoader(Inheritance: -)") and methods or properties of a
+# class written at the start of a line in its section. Each is checked as a
+# member of its class instead (the structure form's objects in lua_tier3).
+CLASS_MEMBERS_AT_LINE_START = {
+    "OnStatusbarUpdate": "structure form", "structChange": "structure form", "addColumn": "structure form",
+    "addGroup": "structure form", "focus": "structColumn", "addColumns": "structGroup",
+}
+
+
 def ce_functions(celua):
     names = set()
     for line in pathlib.Path(celua).read_text(encoding="utf-8", errors="replace").splitlines():
-        m = re.match(r"^([A-Za-z_]\w*)\s*\(", line)
-        if m:
+        m = re.match(r"^([A-Za-z_]\w*)\s*\((?!\s*Inherit)", line)
+        if m and m.group(1) not in CLASS_MEMBERS_AT_LINE_START:
             names.add(m.group(1))
     return names
 

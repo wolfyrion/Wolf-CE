@@ -2553,10 +2553,11 @@ void MainWindow::rebuildValueHotkeys() {
         // Toggle and set-value act once per press; increase and decrease repeat
         // while the key is held, as in CE. The portal name comes from the
         // record id, not the row, so a desktop's binding stays with its record.
-        auto addHotkey = [&](const QString& keys, const char* slot, bool repeats, std::function<void()> action) {
+        auto addHotkey = [&](const QString& keys, const char* slot, bool repeats, std::function<void()> recordAction) {
             QKeySequence sequence(keys);
             if (sequence.isEmpty())
                 return;
+            std::function<void()> action = [this, inner = std::move(recordAction)] { if (hotkeyAllowed(true)) inner(); };
             int id = nextId++;
             const QString name = QStringLiteral("ce_%1_%2").arg(entry.id).arg(QLatin1String(slot));
             const QString description = QStringLiteral("%1 (%2)").arg(entry.description, QLatin1String(slot));
@@ -2640,7 +2641,7 @@ void MainWindow::rebuildValueHotkeys() {
         const QKeySequence sequence(QString::fromStdString(ce::ceKeysToKeySequence(binding.keys)));
         if (sequence.isEmpty()) continue;
         const int luaId = binding.id;
-        auto action = [luaId]() { ce::runLuaHotkey(luaId); };
+        auto action = [this, luaId]() { if (hotkeyAllowed(false)) ce::runLuaHotkey(luaId); };
         const int id = nextId++;
         pressActions_.insert(sequence.toString(QKeySequence::PortableText), action);
         if (globalHotkeys_ && globalHotkeys_->registerHotkey(id, sequence, QStringLiteral("ce_lua_%1").arg(luaId),
@@ -3749,6 +3750,25 @@ void MainWindow::addAnalysisToolsMenu(QMenu* tools) {
             for (QAction* action : mine)
                 if (action->text() == text) tools->addAction(action);
     }
+}
+
+// getHotkeyHandlerThread().state, as a table's Lua set it: 0 every hotkey,
+// 1 only the memory records', 2 all but the memory records', 3 none.
+bool MainWindow::hotkeyAllowed(bool memoryRecord) {
+    lua_State* L = luaEngine_.state();
+    if (!L) return true;
+    lua_getglobal(L, "hotkeyHandlerState");
+    int state = 0;
+    if (lua_isfunction(L, -1) && lua_pcall(L, 0, 1, 0) == LUA_OK) {
+        state = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+    } else {
+        lua_pop(L, 1);
+    }
+    if (state == 3) return false;
+    if (state == 1) return memoryRecord;
+    if (state == 2) return !memoryRecord;
+    return true;
 }
 
 } // namespace ce::gui

@@ -3282,6 +3282,12 @@ void test_red4_types() {
     put64(0x2800, program + 0x5000);   // each begins with its vtable in the game's program
     put64(0x2900, program + 0x5000);
     put64(0x2818, program + 0x6000);   // one object has another pointer into the program nearer the class pointer
+    put64(0x2808, heap + 0x2800);      // the live one points to itself; the other is the class's default object
+    put64(0x2838, heap + 0x3400);      // its value holder, with the script fields
+    put64(0x2938, heap + 0x3800);
+    { const float health = 87.5f; std::memcpy(memory.data() + 0x3400 + 0x2C0, &health, 4); }
+    put64(0x2B33, heap + 0x100);       // the class's address off an 8-byte boundary (script code)
+    put64(0x2B03, program + 0x5000);
     put64(0x2A30, heap + 0x100);       // the class's address in a place that is not an object
     auto processOf = [&](const std::vector<uint8_t>& bytes) {
         return FakeProcessHandle({FakeProcessHandle::Segment{{heap, bytes.size(), MemProt::ReadWrite, MemType::Private, MemState::Committed, ""}, bytes}}, {});
@@ -3307,11 +3313,19 @@ void test_red4_types() {
         const auto references = layout ? ce::findRed4ClassReferences(game, layout->classAddress) : std::vector<uintptr_t>{};
         const std::vector<std::pair<uintptr_t, uintptr_t>> image = {{program, program + 0x100000}};
         const auto objects = ce::findRed4Objects(game, heap + 0x100, image);
-        const bool objectsOk = objects.classSlot == 0x30 && objects.objects == std::vector<uintptr_t>{heap + 0x2800, heap + 0x2900} &&
+        float health = 0;
+        const bool objectsOk = objects.classSlot == 0x30 && objects.objects.size() == 2 && objects.places >= 3 &&
+                               objects.objects[0].address == heap + 0x2800 && objects.objects[0].live && objects.objects[0].holder == heap + 0x3400 &&
+                               objects.objects[1].address == heap + 0x2900 && !objects.objects[1].live && objects.objects[1].holder == heap + 0x3800 &&
+                               ce::red4FieldAddress(objects.objects[0], 0x2C0) == heap + 0x3400 + 0x2C0 &&
+                               game.read(ce::red4FieldAddress(objects.objects[0], 0x2C0), &health, 4).value_or(0) == 4 && health == 87.5f &&
+                               ce::red4FieldAddress(ce::Red4Object{}, 0x2C0) == 0 &&
                                ce::findRed4Objects(game, heap + 0x100, {}).objects.empty() && ce::findRed4Objects(game, heap + 0x300, image).objects.empty() &&
-                               ce::findRed4Objects(game, heap + 0x100, image, 1).objects.size() == 1;
-        printf("  the class's live objects: where most places with its address have a program pointer before them: %s\n", objectsOk ? "OK" : "FAILED");
-        if (!objectsOk) { printf("    slot=%x", objects.classSlot); for (uintptr_t o : objects.objects) printf(" %lx", (unsigned long)o); printf("\n"); }
+                               ce::findRed4Objects(game, heap + 0x100, image, 1).objects.size() == 1 &&
+                               ce::findRed4Objects(game, heap + 0x100, image, 1).objects[0].live;
+        printf("  the class's objects: a program vtable 0x30 before the record, the live one pointing to itself, fields in its value holder: %s\n",
+               objectsOk ? "OK" : "FAILED");
+        if (!objectsOk) { printf("    slot=%x places=%zu", objects.classSlot, objects.places); for (const auto& o : objects.objects) printf(" %lx(%d,%lx)", (unsigned long)o.address, o.live, (unsigned long)o.holder); printf("\n"); }
         g_test_failures += objectsOk ? 0 : 1;
         const bool restOk = own && own->fields.size() == 4 && references == std::vector<uintptr_t>{heap + 0x2830, heap + 0x2930, heap + 0x2A30} &&
                             ce::findRed4ClassReferences(game, 0).empty() && ce::findRed4ClassReferences(game, heap + 0x100, 1).size() == 1;

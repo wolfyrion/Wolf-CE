@@ -817,6 +817,8 @@ private:
     std::vector<QShortcut*> valueHotkeyShortcuts_;
     GlobalHotkeyManager* globalHotkeys_ = nullptr;     // system-wide (X11) hotkeys
     struct HotkeyAction { std::function<void()> run; bool repeats = false; };
+    /// Whether a hotkey may run now (getHotkeyHandlerThread().state in Lua).
+    bool hotkeyAllowed(bool memoryRecord);
     QHash<int, HotkeyAction> hotkeyActions_;  // hotkey id -> action
     /// Every hotkey's action by its keys ("Ctrl+Alt+Shift+1"), also the ones
     /// the desktop could not take: "wolfce --press <keys>" runs one, so a

@@ -5,6 +5,7 @@
 /// reads/writes the widget's current QFont.
 
 #include "scripting/lua_gui.hpp"
+namespace ce { void markLuaStateStart(struct lua_State* L); }
 #include "gui/app_paths.hpp"
 #include "scripting/lua_hotkeys.hpp"
 #include "scripting/lua_safe.hpp"
@@ -4088,6 +4089,238 @@ void shutdownLuaGuiBindings() {
     }
 }
 
+// Controls written in Lua over the ones above.
+//
+// createDiagram(owner): CE's Diagram, blocks joined by lines, drawn on a
+// PaintBox. Blocks (createBlock) have Caption, X, Y, Width, Height,
+// BackgroundColor, Strings and Data; links (addConnection) join two blocks
+// or two {Block, Side, Position} sides. saveToFile and loadFromFile keep the
+// blocks and links as Lua text. The user cannot drag blocks yet.
+//
+// createVirtualStringTree(owner): CE's VirtualStringTree over a TreeView:
+// addChild(parent) makes a node whose text comes from OnGetText(sender,
+// index, column, node, texttype), OnInitNode is called for a new node,
+// RootNodeCount adds that many root nodes, and NodeParent, Expanded,
+// Selected, HasChildren, NodeChildCount and NodeIndex answer per node.
+static const char* kGuiLuaPrelude = R"lua(
+local function proxy(control, own)
+  return setmetatable(own, {
+    __index = function(_, k)
+      local v = control[k]
+      if type(v) == "function" then return function(self, ...) return v(control, ...) end end
+      return v
+    end,
+    __newindex = function(t, k, v)
+      if rawget(t, "__fields") and t.__fields[k] ~= nil then t.__fields[k] = v return end
+      local ok = pcall(function() control[k] = v end)
+      if not ok then rawset(t, k, v) end
+    end})
+end
+
+function createDiagram(owner)
+  local box = createPaintBox(owner)
+  local blocks, links = {}, {}
+  local d = {__control = box}
+  d.__fields = {LineThickness = 1, LineColor = 0x000000, PlotPointColor = 0x0000FF, BlockBackground = 0xFFFFFF,
+                BackgroundColor = 0xFFFFFF, ArrowStyles = "[asDestination]", DrawPlotPoints = false, ScrollX = 0,
+                ScrollY = 0, Zoom = 1, AllowUserToCreatePlotPoints = true, AllowUserToMovePlotPoints = true,
+                AllowUserToResizeBlocks = true, AllowUserToMoveBlocks = true, AllowUserToChangeAttachPoints = true}
+  local function side(block, which)
+    local x, y, w, h = block.X, block.Y, block.Width, block.Height
+    if which == 0 then return x + w // 2, y elseif which == 1 then return x, y + h // 2
+    elseif which == 2 then return x + w, y + h // 2 elseif which == 3 then return x + w // 2, y + h
+    elseif which == 4 then return x, y elseif which == 5 then return x + w, y
+    elseif which == 6 then return x, y + h else return x + w, y + h end
+  end
+  local function paint(sender)
+    local f = d.__fields
+    local c = box.Canvas
+    local z = f.Zoom or 1
+    local function px(v, scroll) return math.floor((v - scroll) * z) end
+    c.Brush.Color = f.BackgroundColor
+    c.fillRect(0, 0, box.Width, box.Height)
+    c.Pen.Color = f.LineColor
+    c.Pen.Width = f.LineThickness
+    for _, l in ipairs(links) do
+      if l.Visible ~= false and l.Source.Block.Visible ~= false and l.Destination.Block.Visible ~= false then
+        local x1, y1 = side(l.Source.Block, l.Source.Side)
+        local x2, y2 = side(l.Destination.Block, l.Destination.Side)
+        c.Pen.Color = l.LineColor or f.LineColor
+        c.line(px(x1, f.ScrollX), px(y1, f.ScrollY), px(x2, f.ScrollX), px(y2, f.ScrollY))
+      end
+    end
+    for _, b in ipairs(blocks) do
+      if b.Visible ~= false then
+        c.Brush.Color = b.BackgroundColor or f.BlockBackground
+        c.Pen.Color = f.LineColor
+        c.rectangle(px(b.X, f.ScrollX), px(b.Y, f.ScrollY), px(b.X + b.Width, f.ScrollX), px(b.Y + b.Height, f.ScrollY))
+        local y = px(b.Y, f.ScrollY) + 2
+        c.textOut(px(b.X, f.ScrollX) + 4, y, b.Caption or "")
+        for _, line in ipairs(b.Strings or {}) do y = y + 14 c.textOut(px(b.X, f.ScrollX) + 4, y, line) end
+      end
+    end
+  end
+  box.OnPaint = paint
+  d.createBlock = function()
+    local b = {Caption = "", X = 10 + 20 * #blocks, Y = 10 + 20 * #blocks, Width = 120, Height = 60, Visible = true, Strings = {}, Data = nil}
+    b.destroy = function()
+      for i, o in ipairs(blocks) do if o == b then table.remove(blocks, i) break end end
+      for i = #links, 1, -1 do if links[i].Source.Block == b or links[i].Destination.Block == b then table.remove(links, i) end end
+      box.repaint()
+    end
+    table.insert(blocks, b)
+    box.repaint()
+    return b
+  end
+  d.addConnection = function(_, source, destination)
+    if destination == nil then source, destination = _, source end
+    local function described(x, default)
+      if type(x) == "table" and x.Block then return {Block = x.Block, Side = x.Side or default, Position = x.Position or 0} end
+      return {Block = x, Side = default, Position = 0}
+    end
+    local l = {Source = described(source, 2), Destination = described(destination, 1), Visible = true}
+    l.destroy = function() for i, o in ipairs(links) do if o == l then table.remove(links, i) break end end box.repaint() end
+    table.insert(links, l)
+    box.repaint()
+    return l
+  end
+  d.saveToFile = function(_, path)
+    if path == nil then path = _ end
+    local out = {"return {blocks = {"}
+    local index = {}
+    for i, b in ipairs(blocks) do
+      index[b] = i
+      local strings = {}
+      for j, s in ipairs(b.Strings or {}) do strings[j] = string.format("%q", s) end
+      out[#out + 1] = string.format("{Caption = %q, X = %d, Y = %d, Width = %d, Height = %d, Strings = {%s}},",
+                                    b.Caption or "", b.X, b.Y, b.Width, b.Height, table.concat(strings, ", "))
+    end
+    out[#out + 1] = "}, links = {"
+    for _, l in ipairs(links) do
+      out[#out + 1] = string.format("{%d, %d, %d, %d},", index[l.Source.Block], l.Source.Side, index[l.Destination.Block], l.Destination.Side)
+    end
+    out[#out + 1] = "}}"
+    -- A table's Lua may not write files unless the user allows it: then false and why.
+    local opened, f = pcall(io.open, path, "w")
+    if not opened or not f then return false, opened and "cannot write " .. tostring(path) or f end
+    f:write(table.concat(out, "\n")) f:close()
+    return true
+  end
+  d.loadFromFile = function(_, path)
+    if path == nil then path = _ end
+    local opened, f = pcall(io.open, path, "r")
+    if not opened or not f then return false, opened and "cannot read " .. tostring(path) or f end
+    local text = f:read("a") f:close()
+    local chunk = load(text, "=diagram", "t", {})
+    if not chunk then return false end
+    local ok, state = pcall(chunk)
+    if not ok or type(state) ~= "table" then return false end
+    blocks, links = {}, {}
+    for _, s in ipairs(state.blocks or {}) do
+      local b = d.createBlock()
+      b.Caption, b.X, b.Y, b.Width, b.Height, b.Strings = s.Caption, s.X, s.Y, s.Width, s.Height, s.Strings or {}
+    end
+    for _, s in ipairs(state.links or {}) do
+      if blocks[s[1]] and blocks[s[3]] then d.addConnection({Block = blocks[s[1]], Side = s[2]}, {Block = blocks[s[3]], Side = s[4]}) end
+    end
+    box.repaint()
+    return true
+  end
+  d.saveAsImage = function() return false, "not available in Wolf CE" end
+  local diagram = proxy(box, d)
+  getmetatable(diagram).__index = function(_, k)
+    if d.__fields[k] ~= nil then return d.__fields[k] end
+    if k == "BlockCount" then return #blocks end
+    if k == "LinkCount" then return #links end
+    if k == "Block" then return setmetatable({}, {__index = function(_, i) return blocks[i + 1] end}) end
+    if k == "Link" then return setmetatable({}, {__index = function(_, i) return links[i + 1] end}) end
+    local v = box[k]
+    if type(v) == "function" then return function(self, ...) return v(box, ...) end end
+    return v
+  end
+  return diagram
+end
+
+function createVirtualStringTree(owner)
+  local tree = createTreeView(owner)
+  local v = {__control = tree}
+  v.__fields = {NodeDataSize = 8, OnExpanding = false, OnGetText = false, OnPaintText = false, OnDrawText = false,
+                OnFreeNode = false, OnInitNode = false, TreeOptions = {}, FullRowSelect = true}
+  local function textOf(node)
+    local get = v.__fields.OnGetText
+    if not get then return "" end
+    local ok, text = pcall(get, v.__self, node.Index, 0, node, 0)
+    return ok and tostring(text or "") or ""
+  end
+  local function refresh(node)
+    node.Text = textOf(node)
+    for i = 0, node.Count - 1 do refresh(node.Items[i]) end
+  end
+  v.addChild = function(_, parent)
+    if parent == nil and _ ~= v.__self then parent = _ end
+    local node = parent and tree.Items.addChild(parent, "") or tree.Items.add("")
+    local init = v.__fields.OnInitNode
+    if init then pcall(init, v.__self, parent, node, "") end
+    node.Text = textOf(node)
+    return node
+  end
+  v.clear = function()
+    local free = v.__fields.OnFreeNode
+    if free then for i = 0, tree.Items.Count - 1 do pcall(free, v.__self, tree.Items[i]) end end
+    tree.Items.clear()
+  end
+  v.beginUpdate = function() end
+  v.endUpdate = function() for i = 0, tree.Items.Count - 1 do local n = tree.Items[i] if n.Level == 0 then refresh(n) end end end
+  v.getRootNode = function() return nil end
+  v.addToSelection = function(_, node) if node == nil then node = _ end tree.Selected = node end
+  v.removeFromSelection = function(_, node) if node == nil then node = _ end if tree.Selected == node then tree.Selected = nil end end
+  v.nodeSelected = function(_, node) if node == nil then node = _ end return tree.Selected == node end
+  v.saveToFile = function() return false, "not available in Wolf CE" end
+  v.loadFromFile = function() return false, "not available in Wolf CE" end
+  local function perNode(get, set)
+    return setmetatable({}, {__index = function(_, node) return get(node) end, __newindex = function(_, node, value) set(node, value) end})
+  end
+  local indexers = {
+    NodeParent = perNode(function(n) return n.Parent end, function() end),
+    NodeHeight = perNode(function() return 18 end, function() end),
+    HasChildren = perNode(function(n) return n.HasChildren end, function(n, b) n.HasChildren = b end),
+    Selected = perNode(function(n) return tree.Selected == n end, function(n, b) if b then tree.Selected = n end end),
+    Expanded = perNode(function(n) return n.Expanded end, function(n, b)
+      local expanding = v.__fields.OnExpanding
+      if b and expanding and pcall(expanding, v.__self, n) == false then return end
+      n.Expanded = b
+    end),
+    NodeChildCount = perNode(function(n) return n.Count end, function() end),
+    NodeIndex = perNode(function(n) return n.Index end, function() end),
+  }
+  local self = setmetatable(v, {
+    __index = function(_, k)
+      if v.__fields[k] ~= nil then return v.__fields[k] or nil end
+      if indexers[k] then return indexers[k] end
+      if k == "RootNodeCount" then local n = 0 for i = 0, tree.Items.Count - 1 do if tree.Items[i].Level == 0 then n = n + 1 end end return n end
+      if k == "FocusedNode" then return tree.Selected end
+      if k == "FocusedColumn" then return 0 end
+      local value = tree[k]
+      if type(value) == "function" then return function(_, ...) return value(tree, ...) end end
+      return value
+    end,
+    __newindex = function(t, k, value)
+      if v.__fields[k] ~= nil then v.__fields[k] = value or false return end
+      if k == "RootNodeCount" then
+        t.clear()
+        for _ = 1, value do t.addChild(nil) end
+        return
+      end
+      if k == "FocusedNode" then tree.Selected = value return end
+      if k == "FocusedColumn" then return end
+      local ok = pcall(function() tree[k] = value end)
+      if not ok then rawset(t, k, value) end
+    end})
+  v.__self = self
+  return self
+end
+)lua";
+
 void registerLuaGuiBindings(lua_State* L) {
     guiLuaState = L;
 
@@ -4390,6 +4623,11 @@ void registerLuaGuiBindings(lua_State* L) {
     lua_register(L, "addMainMenuItem", l_addMainMenuItem);
     lua_register(L, "getProperty", l_getProperty);
     lua_register(L, "setProperty", l_setProperty);
+    if (luaL_dostring(L, kGuiLuaPrelude) != LUA_OK) {
+        std::fprintf(stderr, "[wolfce] GUI Lua prelude: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    ce::markLuaStateStart(L);   // resetLuaState() keeps the GUI's globals too
 }
 
 void setLuaMainForm(QMainWindow* w) {

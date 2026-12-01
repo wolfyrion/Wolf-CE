@@ -10,7 +10,7 @@ namespace {
 // Sorted, for binary search. From the GUI's Lua globals minus wolfce-cli's
 // (tools/lua_compat_audit.py), without dofile, loadfile, require, package and
 // debug, which are held back unless WOLFCE_LUA_ALLOW_UNSAFE is set.
-constexpr std::array<std::string_view, 78> kGuiGlobals = {
+constexpr std::array<std::string_view, 80> kGuiGlobals = {
         "addMainMenuItem",
         "alBottom",
         "alClient",
@@ -27,6 +27,7 @@ constexpr std::array<std::string_view, 78> kGuiGlobals = {
         "createColorBox",
         "createColorDialog",
         "createComboBox",
+        "createDiagram",
         "createEdit",
         "createFindDialog",
         "createFont",
@@ -61,6 +62,7 @@ constexpr std::array<std::string_view, 78> kGuiGlobals = {
         "createToggleBox",
         "createTrackBar",
         "createTreeView",
+        "createVirtualStringTree",
         "getApplication",
         "getForm",
         "getFormCount",

@@ -175,6 +175,7 @@ int main(int argc, char* argv[]) {
     test_guest_view();
     test_console_ram_layout();
     test_table_catalog();
+    test_lua_last_ce_functions();
     test_console_cheats();
     test_console_cheats_newer();
     test_ns_attach();

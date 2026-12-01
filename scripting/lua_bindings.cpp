@@ -979,6 +979,7 @@ static void registerTableToolBindings(lua_State* L) {
 
 void registerWineMonoBindings(lua_State* L);   // scripting/lua_wine_mono.cpp
 void registerMoreCompatBindings(lua_State* L);  // scripting/lua_compat_more.cpp
+void markLuaStateStart(lua_State* L);
 
 void registerExtendedBindings(lua_State* L) {
     registerMemoryAccessBindings(L);
@@ -997,6 +998,16 @@ void registerExtendedBindings(lua_State* L) {
     lua_detail::registerUnityBindings(L);   // Unity IL2CPP classes and live objects (read only)
     lua_detail::runTier3Prelude(L);         // Lua-written CE objects over the bindings above
     registerMoreCompatBindings(L);          // AA commands, lookup callbacks, protection, helpers
+    markLuaStateStart(L);                   // what resetLuaState() goes back to
+}
+
+void markLuaStateStart(lua_State* L) {
+    lua_getglobal(L, "__wolfce_markLuaStateStart");
+    if (lua_isfunction(L, -1)) {
+        if (lua_pcall(L, 0, 0, 0) != LUA_OK) lua_pop(L, 1);
+    } else {
+        lua_pop(L, 1);
+    }
 }
 
 } // namespace ce

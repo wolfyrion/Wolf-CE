@@ -494,6 +494,39 @@ int main(int argc, char** argv) {
                                    "assert(getAutorunPath():find('autorun'))").empty();
     printf("GUI Lua tier 1 (clipboard, DPI, dark mode): %s\n", tier1Gui ? "OK" : "FAILED");
 
+    // The last Cheat Engine functions: a diagram of blocks and lines, and a
+    // virtual string tree whose text comes from OnGetText.
+    const std::string diagramFile = QDir::temp().filePath("wolf_diagram_test.lua").toStdString();
+    const std::string diagramError = engine.execute(
+        "local f = createForm(false) "
+        "local d = createDiagram(f) d.Width = 300 d.Height = 200 d.LineColor = 0xFF "
+        "local a = d.createBlock() a.Caption = 'player' a.Strings = {'health'} "
+        "local b = d:createBlock() b.Caption = 'inventory' b.X = 180 "
+        "local l = d.addConnection(a, b) "
+        "assert(d.BlockCount == 2 and d.LinkCount == 1 and d.Block[0] == a and d.Link[0] == l and d.LineColor == 0xFF) "
+        "assert(d.Width == 300) d.repaint() processMessages() "
+        // Writing files is held back for a table's Lua: then false and why.
+        "local saved, why = d.saveToFile('" + diagramFile + "') "
+        "if saved then "
+        "  local e = createDiagram(f) assert(e.loadFromFile('" + diagramFile + "')) "
+        "  assert(e.BlockCount == 2 and e.LinkCount == 1 and e.Block[1].Caption == 'inventory' and e.Block[0].Strings[1] == 'health') "
+        "else assert(saved == false and tostring(why):find('blocked')) end "
+        "a.destroy() assert(d.BlockCount == 1 and d.LinkCount == 0) "
+        "local v = createVirtualStringTree(f) "
+        "v.OnGetText = function(sender, index, column, node, kind) return 'row ' .. index end "
+        "local inits = 0 v.OnInitNode = function() inits = inits + 1 end "
+        "local root = v.addChild(nil) local child = v.addChild(root) "
+        "assert(root.Text == 'row 0' and child.Text == 'row 0' and inits == 2) "
+        "assert(v.NodeChildCount[root] == 1 and v.NodeParent[child] == root and v.NodeIndex[child] == 0) "
+        "v.Expanded[root] = true assert(v.Expanded[root]) "
+        "v.Selected[child] = true assert(v.Selected[child] and v.FocusedNode == child) "
+        "v.RootNodeCount = 3 assert(v.RootNodeCount == 3) "
+        "f.destroy()");
+    std::remove(diagramFile.c_str());
+    printf("GUI Lua: createDiagram (blocks, links, save and load) and createVirtualStringTree (OnGetText, nodes): %s\n",
+           diagramError.empty() ? "OK" : "FAILED");
+    if (!diagramError.empty()) printf("    %s\n", diagramError.c_str());
+
     // Lua tier 2: menus, lists, combo boxes, dialogs, form notifications and
     // .LFM forms, used the way CE's scripts and extensions use them.
     const QString lfmPath = QDir::temp().filePath("wolf_tier2_test.lfm");
@@ -1038,7 +1071,7 @@ int main(int argc, char** argv) {
     printf("Lua Studio: breakpoint, stack, locals, evaluate, step over, continue, stop: %s %s\n",
            studioError.empty() ? "OK" : "FAILED", studioError.c_str());
     bool ok = smallMembersError.empty() && treeNodeError.empty() && listViewError.empty() && canvasError.empty() && memberError.empty() && studioError.empty() && batch17Error.empty() && windowsError.empty() && componentError.empty() && notGlobal.empty() && common && up1 && up2 && up3 && upClamp && down1 && down2 && downEmpty && escapeClears && menuItemOk && formPaints && trainerPaints && bitmapGc && widgetGc && fontGc && canvasGc && controls && moreControls &&
-              dotCalls && pumps && tier1Gui && tier2Gui;
+              dotCalls && pumps && tier1Gui && tier2Gui && diagramError.empty();
     printf("gui luaconsole smoke: %s (up=%d%d%d clamp=%d down=%d%d empty=%d escape=%d menuItem=%d)\n",
            ok ? "OK" : "FAILED", (int)up1, (int)up2, (int)up3, (int)upClamp,
            (int)down1, (int)down2, (int)downEmpty, (int)escapeClears, (int)menuItemOk);

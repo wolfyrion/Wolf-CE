@@ -1,9 +1,13 @@
 // Offscreen smoke test of the C++ class browser on this process: the test's
 // own classes are found by name with their base class, a class expands to
 // its live objects, and an object can be sent to the address list.
+#include <csignal>
+#include <sys/wait.h>
+#include <sys/mman.h>
 #include "analysis/red4_types.hpp"
 #include "gui/cppclassbrowser.hpp"
 #include "platform/linux/linux_process.hpp"
+#include "analysis/unreal_finder.hpp"
 
 #include <filesystem>
 #include <QApplication>
@@ -16,6 +20,9 @@ namespace wolf_cpp_smoke {
 struct Creature { virtual ~Creature() = default; virtual int health() const { return hp; } int hp = 100; };
 struct Hero : Creature { int health() const override { return hp * 2; } int gold = 7; float wound = 0.0f; };
 } // namespace wolf_cpp_smoke
+
+// A function of this program: an object's first word points into the program.
+static void programMark() {}
 
 int main(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -189,6 +196,69 @@ int main(int argc, char** argv) {
             }
             record[3] = 0;
             delete[] record; delete[] entries; delete[] properties;
+        }
+        // A live object, in a separate process laid out as REDengine 4 does: a
+        // program pointer first, itself at +8, the class record at +0x30 and
+        // its value holder at +0x38, where m_health (+0x2C0) is 42.5. A child
+        // and not this process: here Wolf CE's own reads leave copies of the
+        // class record on the heap, which a game does not have.
+        {
+            int ready[2] = {-1, -1};
+            const bool piped = pipe(ready) == 0;
+            const pid_t child = piped ? fork() : -1;
+            if (child == 0) {
+                close(ready[0]);
+                // mmap only: no allocator in a forked child of a threaded program.
+                auto* page = static_cast<uint8_t*>(mmap(nullptr, 0x4000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+                auto* rec = reinterpret_cast<uint64_t*>(page + 0x800);            // the class record, with memory before it
+                auto* list = reinterpret_cast<uint64_t*>(page + 0xC00);           // its property list
+                auto* props = reinterpret_cast<uint64_t(*)[8]>(page + 0xD00);     // two property records
+                auto* object = reinterpret_cast<uint64_t*>(page + 0x1000);
+                uint8_t* holder = page + 0x2000;
+                rec[3] = ce::red4NameHash("PlayerPuppet");
+                rec[5] = reinterpret_cast<uint64_t>(list);
+                rec[6] = (uint64_t(2) << 32) | 2;
+                const char* fieldNames[2] = {"m_health", "m_vehicle"};
+                for (int i = 0; i < 2; ++i) {
+                    list[i] = reinterpret_cast<uint64_t>(&props[i][0]);
+                    props[i][1] = ce::red4NameHash(fieldNames[i]);
+                    props[i][4] = static_cast<uint64_t>(0x2C0 + i * 8);
+                }
+                object[0] = reinterpret_cast<uint64_t>(&programMark);
+                object[1] = reinterpret_cast<uint64_t>(object);
+                object[6] = reinterpret_cast<uint64_t>(rec);
+                object[7] = reinterpret_cast<uint64_t>(holder);
+                const float healthValue = 42.5f;
+                std::memcpy(holder + 0x2C0, &healthValue, 4);
+                if (::write(ready[1], "r", 1) != 1) _exit(1);
+                for (;;) pause();
+            }
+            char signal = 0;
+            if (piped) close(ready[1]);
+            const bool started = child > 0 && ::read(ready[0], &signal, 1) == 1;
+            if (piped) close(ready[0]);
+            bool liveFirst = false, valueShown = false;
+            QString status;
+            if (started) {
+                ce::os::LinuxProcessHandle game(child);
+                ce::gui::CppClassBrowserWindow inGame(&game);
+                inGame.readScriptClasses(QString::fromStdString(ce::redscriptsFileNear(program)));
+                inGame.filter("PlayerPuppet");
+                auto* tree = inGame.findChild<QTreeWidget*>();
+                QTreeWidgetItem* cls = tree && tree->topLevelItemCount() ? tree->topLevelItem(0) : nullptr;
+                if (cls) cls->setExpanded(true);
+                QApplication::processEvents();
+                if (cls && cls->childCount()) {
+                    QTreeWidgetItem* first = cls->child(0);
+                    liveFirst = first->text(0) == "live object";
+                    for (int i = 0; i < first->childCount(); ++i) valueShown = valueShown || first->child(i)->text(0) == "m_health = 42.5";
+                }
+                status = inGame.statusText();
+            }
+            if (child > 0) { kill(child, SIGKILL); waitpid(child, nullptr, 0); }
+            check("a live object of the class comes first, with its field's value read from its value holder",
+                  started && liveFirst && valueShown && status.contains("1 live"));
+            if (!(liveFirst && valueShown)) printf("    %s\n", qPrintable(status));
         }
         scripted.filter("game");
         check("the filter works on script classes", list->topLevelItemCount() == 1 && list->topLevelItem(0)->text(0) == "gamePuppet");

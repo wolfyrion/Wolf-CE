@@ -51,10 +51,27 @@ running it.
 
 | | Count |
 |---|---|
-| Global functions in `celua.txt` | 594 |
-| Present in this build (CLI or GUI) | 487 (82.0%) |
+| Global functions in `celua.txt` | 586 |
+| Present in this build (CLI or GUI) | 495 (84.5%) |
 | Windows-only, answering "not available on Linux" | 91 |
-| Missing | 16 |
+| Missing | 0 |
+
+Added on 2026-12-02 (the last 8): `createRegion`, `registerBinUtil`
+(kept and listed by `getRegisteredBinUtils`; Wolf CE uses its own
+assembler), `getCEServerInterface` (connected and path; the file requests
+of CE's own server are not in Wolf CE's protocol and return nil and why),
+`getCodeFilter` (an empty list), `getHotkeyHandlerThread` (its `state`
+pauses hotkeys as in CE: 1 only the records', 2 all but the records', 3
+none), `resetLuaState` (the globals a table added since start are removed
+and the replaced ones come back), and in the GUI `createDiagram` (blocks
+and links drawn on a PaintBox; no dragging yet) and
+`createVirtualStringTree` (over a TreeView, text from `OnGetText`). The
+other 8 of the 16 the audit used to list are not globals: `ModuleLoader`
+and `HotkeyHandlerThread` are class headings in `celua.txt`, and
+`structChange`, `addColumn`, `addGroup`, `OnStatusbarUpdate`, `focus` and
+`addColumns` are members of the structure form, its columns and groups,
+which Wolf CE has (`createStructureForm`); the audit counts them as members
+now.
 
 Added on 2026-11-23 (twenty-seventh batch, 2): `getWriteLog()` (one log
 for every Lua state, off until `status` is set; the writes of the

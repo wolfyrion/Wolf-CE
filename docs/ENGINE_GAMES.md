@@ -117,3 +117,26 @@ with a save loaded: find the player through the game's own lists (an
 object's vtable is in the program; an instance of a native class does
 not store its class record), and leave places inside the program's image
 out of `--objects`.
+
+Cyberpunk 2077 with a save loaded, 1 December 2026 (2.2.7, reads only):
+the player's live object is found. Of 500 odd places that hold
+`PlayerPuppet`'s class record, 411 are property records and most others
+are script code; two have a vtable of the program 0x30 before the record,
+the same one (0x1436559F8). An object of a scripted class is laid out as
+`+0x00` vtable, `+0x08` a pointer to itself (set on the live object, zero
+on the class's default object), `+0x10` its reference count block,
+`+0x30` the class record, `+0x38` the value holder. The script fields are
+in the value holder, at the offsets the class record names: on the live
+object `m_curInventoryWeight` (+0x508) read 6.5 and
+`m_playerDetachedCallbackID` (+0x780) 145, on the default object both 0;
+read at object + offset the same fields are nonsense. Next step:
+`red4 --objects` by this rule (the record at +0x30 behind a program
+vtable, live when +0x08 points to the object), fields read through
++0x38, and the same in the C++ class browser and the agents' tools.
+
+Checked with the installed build of #437 on the running game (1 December
+2026, a save loaded): `red4 <pid> --class PlayerPuppet --own --objects`
+names 4 objects among 615 places that hold the class record's address,
+1 of them live, and reads `m_curInventoryWeight` 6.5 from its value
+holder. Open: the same list in the C++ class browser and the agents'
+tools.

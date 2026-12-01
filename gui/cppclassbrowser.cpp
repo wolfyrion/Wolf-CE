@@ -1,4 +1,5 @@
 #include "gui/cppclassbrowser.hpp"
+#include <cstdio>
 #include "gui/theme.hpp"
 #include "analysis/red4_types.hpp"
 #include "analysis/unity_player.hpp"
@@ -193,6 +194,44 @@ void CppClassBrowserWindow::expandScriptClass(QTreeWidgetItem* item) {
         const auto layout = ce::readRed4ClassLayout(*proc_, *scripts_, cls->name);
         QApplication::restoreOverrideCursor();
         if (layout && !layout->fields.empty()) {
+            // The class's objects first (live ones at the top), each with the
+            // values of its number fields where the game keeps them.
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const auto objects = ce::findRed4Objects(*proc_, layout->classAddress, ce::unrealModuleRanges(*proc_), 20);
+            int live = 0, withValues = 0;
+            for (const auto& object : objects.objects) {
+                live += object.live ? 1 : 0;
+                auto* row = new QTreeWidgetItem(item, {object.live ? tr("live object") : tr("object, not live"), hex(object.address),
+                                                       object.holder ? tr("values at %1").arg(hex(object.holder)) : tr("no values")});
+                row->setData(0, kKindRole, QStringLiteral("object"));
+                row->setData(0, kAddressRole, static_cast<quint64>(object.address));
+                row->setToolTip(0, object.live ? tr("In use by the game: it points to itself")
+                                               : tr("The class's default object, or one not in use"));
+                if (!object.holder || withValues >= 3) continue;
+                ++withValues;
+                int values = 0;
+                for (const auto& field : layout->fields) {
+                    if (values >= 40) break;
+                    const bool isFloat = field.type == "Float", isBool = field.type == "Bool";
+                    if (!isFloat && !isBool && field.type != "Int32" && field.type != "Uint32") continue;
+                    const uintptr_t at = ce::red4FieldAddress(object, field.offset);
+                    uint32_t raw = 0;
+                    if (!at || proc_->read(at, &raw, 4).value_or(0) != 4) continue;
+                    float asFloat;
+                    std::memcpy(&asFloat, &raw, 4);
+                    const QString text = isFloat ? QString::number(static_cast<double>(asFloat))
+                                         : isBool ? QString::number(raw & 0xFF)
+                                         : field.type == "Int32" ? QString::number(static_cast<int32_t>(raw)) : QString::number(raw);
+                    auto* value = new QTreeWidgetItem(row, {QStringLiteral("%1 = %2").arg(QString::fromStdString(field.name), text), hex(at),
+                                                            QString::fromStdString(field.type)});
+                    value->setData(0, kKindRole, QStringLiteral("value"));
+                    value->setData(0, kAddressRole, static_cast<quint64>(at));
+                    value->setData(0, kStaticRole, hex(at));
+                    value->setData(0, kTypeRole, static_cast<int>(isFloat ? ce::ValueType::Float : isBool ? ce::ValueType::Byte : ce::ValueType::Int32));
+                    ++values;
+                }
+                if (object.live) row->setExpanded(true);
+            }
             int shown = 0;
             for (const auto& field : layout->fields) {
                 if (++shown > 2000) break;
@@ -203,10 +242,14 @@ void CppClassBrowserWindow::expandScriptClass(QTreeWidgetItem* item) {
                 child->setData(0, kKindRole, QStringLiteral("script-field"));
                 child->setToolTip(1, tr("Where the field sits in an object of the class, from the running game's own records"));
             }
+            const QString objectsText = objects.objects.empty()
+                ? tr("No object of it now (is a save loaded?).")
+                : tr("%n object(s), %1 live, listed first; right-click a value to add it to the address list.", nullptr,
+                     static_cast<int>(objects.objects.size())).arg(live);
             status_->setText(layout->basesNotFound.empty()
-                ? tr("%1: %2 fields with their offsets, read from the running game.").arg(item->text(0)).arg(layout->fields.size())
-                : tr("%1: %2 fields with their offsets, read from the running game. Not found there: the fields of %3.")
-                      .arg(item->text(0)).arg(layout->fields.size()).arg(QString::fromStdString(layout->basesNotFound.front())));
+                ? tr("%1: %2 fields with their offsets, read from the running game. %3").arg(item->text(0)).arg(layout->fields.size()).arg(objectsText)
+                : tr("%1: %2 fields with their offsets, read from the running game. Not found there: the fields of %3. %4")
+                      .arg(item->text(0)).arg(layout->fields.size()).arg(QString::fromStdString(layout->basesNotFound.front()), objectsText));
             return;
         }
         status_->setText(tr("%1: fields by name; their offsets were not read from the game (%2).")

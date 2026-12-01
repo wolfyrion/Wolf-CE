@@ -291,9 +291,10 @@ Red4Objects findRed4Objects(ProcessHandle& process, uintptr_t classAddress,
                             const std::vector<std::pair<uintptr_t, uintptr_t>>& programRanges, size_t limit) {
     Red4Objects found;
     if (!classAddress || programRanges.empty() || !limit) return found;
-    const auto places = findRed4ClassReferences(process, classAddress, std::min<size_t>(limit * 4, 4096));
-    if (places.empty()) return found;
-    constexpr size_t kBack = 0x80;
+    // A class with many fields has hundreds of property records that name it:
+    // every place is looked at, up to a bound.
+    const auto places = findRed4ClassReferences(process, classAddress, 65536);
+    found.places = places.size();
     auto inProgram = [&](uint64_t value) {
         for (const auto& [start, end] : programRanges) if (value >= start && value < end) return true;
         return false;
@@ -303,25 +304,25 @@ Red4Objects findRed4Objects(ProcessHandle& process, uintptr_t classAddress,
     // with the same word as the class record itself is a record, not an object.
     uint64_t recordStart = 0;
     (void)readBytes(process, classAddress, &recordStart, 8);
-    // For every place, which distances back hold a pointer into the program.
-    std::array<size_t, kBack / 8 + 1> votes{};
-    std::vector<std::array<bool, kBack / 8 + 1>> fits(places.size());
-    for (size_t i = 0; i < places.size(); ++i) {
-        fits[i].fill(false);
-        std::array<uint64_t, kBack / 8 + 1> words{};
-        if (places[i] < kBack || !readBytes(process, places[i] - kBack, words.data(), sizeof(words))) continue;
-        for (size_t back = 8; back <= kBack; back += 8)   // not the class pointer itself
-            if (const uint64_t word = words[(kBack - back) / 8]; word != recordStart && inProgram(word)) { fits[i][back / 8] = true; ++votes[back / 8]; }
+    std::vector<Red4Object> others;
+    for (const uintptr_t place : places) {
+        if (place < found.classSlot || (place & 7) || inProgram(place)) continue;
+        const uintptr_t start = place - found.classSlot;
+        uint64_t words[8] = {};   // +0x00 .. +0x38
+        if (!readBytes(process, start, words, sizeof(words))) continue;
+        if (!inProgram(words[0]) || words[0] == recordStart) continue;
+        Red4Object object;
+        object.address = start;
+        object.live = words[1] == start;
+        // A holder is memory of the game's, not of its program and not the object itself.
+        if (words[7] > 0x10000 && !inProgram(words[7]) && words[7] != start && !(words[7] & 7)) object.holder = static_cast<uintptr_t>(words[7]);
+        (object.live ? found.objects : others).push_back(object);
     }
-    // The nearest distance that fits the most places, and at least half of them.
-    size_t best = 0;
-    for (size_t slot = 1; slot < votes.size(); ++slot)
-        if (votes[slot] > votes[best]) best = slot;
-    if (!best || votes[best] * 2 < places.size()) return found;
-    found.classSlot = static_cast<uint32_t>(best * 8);
-    for (size_t i = 0; i < places.size() && found.objects.size() < limit; ++i)
-        if (fits[i][best]) found.objects.push_back(places[i] - best * 8);
+    found.objects.insert(found.objects.end(), others.begin(), others.end());
+    if (found.objects.size() > limit) found.objects.resize(limit);
     return found;
 }
+
+uintptr_t red4FieldAddress(const Red4Object& object, uint32_t offset) { return object.holder ? object.holder + offset : 0; }
 
 } // namespace ce

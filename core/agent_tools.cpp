@@ -59,6 +59,7 @@
 #include <algorithm>
 #include <functional>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <atomic>
 #include <cctype>
@@ -763,7 +764,9 @@ std::vector<AgentToolInfo> AgentSession::tools() {
                          "class's vtable, and static_pointers: places in the game's program that hold an object's address "
                          "(they stay the same when the game restarts). The objects the program points to come first. A class "
                          "with no object of its own gives the objects of the classes built on it (from_derived_classes, "
-                         "each object with its class). Follow with rtti_class (fields) or read. Read only.",
+                         "each object with its class). Follow with rtti_class (fields) or read. In Cyberpunk 2077 (REDengine 4, "
+                         "classes from its script file) it gives the class's objects with live first and the values of their "
+                         "number fields, read where the game keeps them (values_at plus the field's offset). Read only.",
          schema({{"class", prop("string", "A class name from rtti_classes (its whole name, or text only one class contains)")},
                  {"limit", prop("integer", "Objects to return (default 20, at most 200)")}},
                 {"class"})},
@@ -1509,11 +1512,55 @@ std::optional<AgentToolResult> AgentSession::callMemoryTool(Call& call) {
                 if (module.path.empty() || module.path[0] != '/') continue;
                 const std::string file = redscriptsFileNear(module.path);
                 if (file.empty()) continue;
-                if (name != "rtti_classes")
-                    return fail("this game's classes come from its script file (" + file + "), which holds names and types but no "
-                                "addresses: find the value with a scan, then compare the object around it with the fields rtti_classes lists");
+                if (name == "rtti_find_value")
+                    return fail("this game's classes come from its script file (" + file + "): use rtti_objects with the class "
+                                "name, which lists its objects with the values of their number fields, or find the value with a scan");
                 const auto bundle = readRedscriptsFile(file);
                 if (!bundle) return fail(file + ": " + bundle.error());
+                if (name == "rtti_objects") {
+                    // REDengine 4: the objects by the engine's own layout (analysis/red4_types).
+                    const RedscriptClass* exact = findRedscriptClass(*bundle, argString(args, "class"));
+                    if (!exact) return fail("no class of that name in " + file + "; call rtti_classes with find");
+                    auto layout = readRed4ClassLayout(*s.process, *bundle, exact->name);
+                    if (!layout) return fail(exact->name + ": " + layout.error());
+                    const size_t limit = static_cast<size_t>(std::clamp<int64_t>(args.getInt("limit").value_or(20), 1, 200));
+                    const auto found = findRed4Objects(*s.process, layout->classAddress, ranges, limit);
+                    Value objects = Value::array();
+                    size_t live = 0, withValues = 0;
+                    for (const auto& object : found.objects) {
+                        live += object.live ? 1 : 0;
+                        Value entry = Value::object().set("address", Value::string(hex(object.address))).set("live", Value::boolean(object.live))
+                                                     .set("values_at", Value::string(hex(object.holder)));
+                        // The number fields of the first three objects that have values.
+                        if (object.holder && withValues++ < 3) {
+                            Value values = Value::array();
+                            for (const auto& field : layout->fields) {
+                                if (values.arrayValue.size() >= 40) break;
+                                if (field.type != "Float" && field.type != "Int32" && field.type != "Uint32" && field.type != "Bool") continue;
+                                const uintptr_t at = red4FieldAddress(object, field.offset);
+                                uint32_t raw = 0;
+                                if (!at || s.process->read(at, &raw, 4).value_or(0) != 4) continue;
+                                std::string text;
+                                if (field.type == "Float") { float f; std::memcpy(&f, &raw, 4); char buffer[32]; std::snprintf(buffer, sizeof buffer, "%g", static_cast<double>(f)); text = buffer; }
+                                else if (field.type == "Bool") text = std::to_string(raw & 0xFF);
+                                else if (field.type == "Int32") text = std::to_string(static_cast<int32_t>(raw));
+                                else text = std::to_string(raw);
+                                values.push(Value::object().set("field", Value::string(field.name)).set("type", Value::string(field.type))
+                                                           .set("offset", Value::string(hex(field.offset))).set("address", Value::string(hex(at)))
+                                                           .set("value", Value::string(text)));
+                            }
+                            entry.set("values", std::move(values));
+                        }
+                        objects.push(std::move(entry));
+                    }
+                    return ok(Value::object().set("class", Value::string(layout->name)).set("source", Value::string(file))
+                                  .set("objects", std::move(objects)).set("live", Value::number(static_cast<uint64_t>(live)))
+                                  .set("places", Value::number(static_cast<uint64_t>(found.places)))
+                                  .set("note", Value::string(found.objects.empty()
+                                      ? "no object of this class now (is a save loaded?)"
+                                      : "a live object points to itself; the others are the class's default object or not in use. "
+                                        "A field's value is at values_at plus its offset")));
+                }
                 const size_t limit = static_cast<size_t>(std::clamp<int64_t>(args.getInt("limit").value_or(40), 1, 200));
                 // One class by its whole name: with the game running, its fields' offsets too.
                 std::optional<Red4ClassLayout> layout;

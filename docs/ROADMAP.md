@@ -23,14 +23,17 @@ and [ENGINE_GAMES.md](ENGINE_GAMES.md).
 - **Updates.** Wolf CE offers its own updates from 2.2.0, and from the
   release after 2.2.3 every release is signed and a copy installs only
   signed ones.
-- **Packages.** An AUR package, and a Flatpak if the sandbox can be given
-  what a memory tool needs.
+- **Shared tables.** A public list of tables that Wolf CE searches and
+  downloads from, with a review of every table before it is listed. The
+  window, the review and the list's checks are there from 2.2.6. Open:
+  tables from other people.
+- **Packages.** An AUR package (`wolf-ce-bin`, prepared, not published
+  yet).
 
 ## Wanted, not started
 
 - Reports from other desktops: the cheat keys are checked on GNOME, plain
   X11 and Sway; KDE Plasma and Hyprland are not.
-- Game profiles and tables from other people, with a place to share them.
 - ARM64 Linux as a first-class host: the code is built and tested in an
   emulated machine, not on hardware.
 
@@ -39,6 +42,10 @@ and [ENGINE_GAMES.md](ENGINE_GAMES.md).
 - Anything that hides Wolf CE from a game or defeats an anti-cheat system.
   Online games and games with anti-cheat are out of scope.
 - Windows or macOS versions. Cheat Engine serves those.
+- A Flatpak. Flatpak gives every app its own process namespace, so a
+  Flatpak Wolf CE could not see a game running outside it, and it cannot
+  be given the permission to read another program's memory. The AppImage
+  and the portable folder are the downloads that run everywhere.
 
 ## How to help
 

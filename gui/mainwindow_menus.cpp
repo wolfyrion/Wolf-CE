@@ -144,7 +144,7 @@ void MainWindow::applyMenuIcons() {
     const std::pair<QString, const char*> wanted[] = {
         {tr("Open Process..."), "list"}, {tr("Create Process..."), "play"}, {tr("Wait for process..."), "clock"},
         {tr("Save"), "save"}, {tr("Save As..."), "save"}, {tr("Load..."), "folder"}, {tr("Load Recent"), "clock"},
-        {tr("Close Table"), "close"}, {tr("Convert to Wolf CE Table (.wce)..."), "wand"}, {tr("Share Table..."), "share"},
+        {tr("Close Table"), "close"}, {tr("Convert to Wolf CE Table (.wce)..."), "wand"}, {tr("Share Table..."), "share"}, {tr("Browse Shared Tables..."), "import"},
         {tr("Export Trainer..."), "gift"}, {tr("Check a Trainer..."), "shield"}, {tr("Save scan results..."), "save"},
         {tr("Connect to Wolf CE Server..."), "link"}, {tr("Connect to GDB / QEMU..."), "link"},
         {tr("Disconnect target"), "close"}, {tr("Quit"), "exit"},
@@ -198,6 +198,7 @@ void MainWindow::setupMenus() {
     file->addAction(tr("Close Table"), this, [this]() { closeTable(); });
     file->addAction(tr("Convert to Wolf CE Table (.wce)..."), this, &MainWindow::onConvertToWce);
     file->addAction(tr("Share Table..."), this, &MainWindow::onShareTable);
+    file->addAction(tr("Browse Shared Tables..."), this, &MainWindow::onBrowseSharedTables);
     file->addAction(tr("Export Trainer..."), this, &MainWindow::onExportTrainer);
     file->addAction(tr("Check a Trainer..."), this, &MainWindow::onCheckTrainer);
     file->addSeparator();

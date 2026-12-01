@@ -21,6 +21,7 @@ that someone sends, and the ELF files of a game, must never crash Wolf CE.
 | `fuzz_table_file` | files embedded in a table (Ascii85, compressed) |
 | `fuzz_rtti` | C++ class names from game memory and from program files (MSVC and Itanium RTTI, PE and ELF) and their demanglers |
 | `fuzz_redscripts` | REDengine 4 script bundles (`final.redscripts`): class names and fields |
+| `fuzz_table_catalog` | The shared tables list from the network, and a table's scripts as the review reads them |
 | `fuzz_app_update` | A release's description from GitHub's API and a checksum file, for the updater |
 | `fuzz_red4_types` | REDengine 4 class and property records in game memory: field offsets |
 | `fuzz_il2cpp_instances` | live Unity IL2CPP classes and objects found in game memory |

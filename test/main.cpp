@@ -174,6 +174,7 @@ int main(int argc, char* argv[]) {
     test_eflags_decode();
     test_guest_view();
     test_console_ram_layout();
+    test_table_catalog();
     test_console_cheats();
     test_console_cheats_newer();
     test_ns_attach();

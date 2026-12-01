@@ -1,0 +1,3 @@
+# Tables the review holds back that a maintainer has read and let in:
+# the SHA-256 of the file, then anything (the path, who read it, when).
+# One per line. A table that changes is held again until its new line is here.

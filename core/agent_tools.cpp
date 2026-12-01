@@ -31,6 +31,7 @@
 #include "core/trainer_export.hpp"
 #include "core/trainer_pack.hpp"
 #include "core/script_safety.hpp"
+#include "core/table_catalog.hpp"
 #include "core/wce_file.hpp"
 #include "arch/disassembler.hpp"
 #include "arch/target_arch.hpp"
@@ -981,6 +982,11 @@ std::vector<AgentToolInfo> AgentSession::tools() {
                                 "the game for good: the game's own instructions moved into the cave but never run, or a "
                                 "[DISABLE] that restores a different number of bytes than [ENABLE] overwrote.",
          schema({{"script", prop("string", "The Auto Assembler script")}}, {"script"})},
+        {"review_table_for_sharing", "Read a table file without running it and report what the shared tables list would hold "
+                                     "it for: scripts that start programs, touch files, use the network, load libraries or "
+                                     "hide their code, and files carried inside the table. Clean means nothing was found, "
+                                     "not that the table is harmless.",
+         schema({{"path", prop("string", "The table file (.CT or .wce)")}}, {"path"})},
         {"save_table", "Save the cheat table to a .wce (Wolf CE), .CT (Cheat Engine) or .json file the user can open later.",
          schema({{"path", prop("string", "File path ending in .wce, .CT or .json")},
                  {"overwrite", prop("boolean", "Replace an existing file (default false)")}},
@@ -2636,6 +2642,33 @@ std::optional<AgentToolResult> AgentSession::callRecordTool(Call& call) {
         Value list = Value::array();
         for (const auto& w : scriptSafetyWarnings(script)) list.push(Value::string(w));
         return ok(Value::object().set("warnings", list).set("safe", Value::boolean(list.arrayValue.empty())));
+    }
+    if (name == "review_table_for_sharing") {
+        const std::string path = argString(args, "path");
+        if (path.empty() || path.find('\0') != std::string::npos) return fail("give the table file's path");
+        std::ifstream in(path, std::ios::binary);
+        if (!in) return fail("cannot read " + path);
+        std::string bytes(kSharedTableMaxBytes + 1, '\0');
+        in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        bytes.resize(static_cast<size_t>(std::max<std::streamsize>(in.gcount(), 0)));
+        TableReview review = reviewTableBytes(bytes);
+        CheatTable table;
+        if (bytes.size() <= kSharedTableMaxBytes) {
+            if (table.loadAuto(path)) review = reviewSharedTable(table, bytes);
+            else review.findings.push_back({"format", "the file", "It does not load as a table."});
+        }
+        Value findings = Value::array();
+        for (const auto& f : review.findings) {
+            if (findings.arrayValue.size() >= 40) break;
+            findings.push(Value::object().set("kind", Value::string(f.kind)).set("where", Value::string(f.where)).set("detail", Value::string(f.detail)));
+        }
+        return ok(Value::object()
+                      .set("clean", Value::boolean(review.clean()))
+                      .set("cheats", Value::number(review.cheats))
+                      .set("scripts", Value::number(review.scripts))
+                      .set("lua_scripts", Value::number(review.luaScripts))
+                      .set("findings_total", Value::number(static_cast<uint64_t>(review.findings.size())))
+                      .set("findings", findings));
     }
     if (name == "check_table_in_game") {
         if (!s.process) return fail("no process attached; call attach first");

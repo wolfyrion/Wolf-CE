@@ -12,6 +12,7 @@ namespace ce::os {
 
 namespace {
 constexpr uint64_t kRetroMemorySystemRam = 2;
+constexpr uint64_t kRetroMemoryVideoRam = 3;
 
 // A call needs one of the emulator's threads running its own code; between
 // frames they can all be waiting in the kernel (vsync, audio), so a call that
@@ -76,7 +77,19 @@ std::expected<std::vector<ConsoleRam>, std::string> findConsoleRam(ProcessHandle
         ram.region = "system RAM";
         ram.hostBase = static_cast<uintptr_t>(*base);
         ram.size = *bytes;
-        if (const auto layout = libretroCoreLayout(module.name, ram.size)) {
+        // mGBA: a small RAM is a Game Boy game's, or (newer cores) an Advance
+        // game's; the size of the video RAM says which.
+        uint64_t videoRam = 0;
+        if (module.name.rfind("mgba_libretro", 0) == 0 && ram.size <= 0x8000)
+            if (const auto video = callWithRetry(proc, size, kRetroMemoryVideoRam); video && *video <= kMaxConsoleRam) videoRam = *video;
+        if (const auto layout = libretroCoreLayout(module.name, ram.size, videoRam)) {
+            // Such a core names 32 KiB for the Advance's 256 KiB of EWRAM, which
+            // is all there at the address it gives (one mapping, the IWRAM
+            // after it): take the whole of it when that mapping holds it.
+            if (layout->console == "Game Boy Advance" && ram.size < kGbaEwramSize && videoRam == kGbaVideoRamSize)
+                if (const auto region = proc.queryRegion(ram.hostBase);
+                    region && region->base <= ram.hostBase && region->base + region->size - ram.hostBase >= kGbaEwramSize)
+                    ram.size = kGbaEwramSize;
             ram.console = std::string(layout->console);
             ram.consoleBase = layout->consoleBase;
             ram.swizzle = layout->swizzle;

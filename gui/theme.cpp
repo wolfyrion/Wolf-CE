@@ -699,7 +699,14 @@ private:
 } // namespace
 
 void setEmptyHint(QAbstractItemView* view, const QString& text) {
+    // A second call changes the text of the hint that is there: another
+    // label would be drawn over the first.
+    if (auto* have = view->viewport()->findChild<QLabel*>(QStringLiteral("emptyHint"), Qt::FindDirectChildrenOnly)) {
+        have->setText(text);
+        return;
+    }
     auto* label = new QLabel(text, view->viewport());
+    label->setObjectName(QStringLiteral("emptyHint"));
     label->setAlignment(Qt::AlignCenter);
     label->setWordWrap(true);
     label->setProperty("secondary", true);

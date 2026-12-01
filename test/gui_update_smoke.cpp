@@ -5,6 +5,13 @@
 // a private repository's refusal and a build from source are handled.
 #include "core/signing.hpp"
 #include "gui/app_updater.hpp"
+#include "gui/table_browser.hpp"
+#include "gui/theme.hpp"
+#include "core/ct_file.hpp"
+#include <QCheckBox>
+#include <QLineEdit>
+#include <QTableWidget>
+#include <QDir>
 
 #include <QApplication>
 #include <QDialog>
@@ -453,6 +460,132 @@ int main(int argc, char** argv) {
         elsewhere.most = 1000;
         live->fetchForTest(elsewhere, [&](const QByteArray&, const QString& e) { error = e; done = true; });
         check("live: an address that is not GitHub's is not asked", done && error.contains("Not an address of GitHub"));
+    }
+
+    // The Shared Tables window (gui/table_browser): a scripted list, nothing leaves the machine.
+    {
+        QTemporaryDir tables;
+        const QByteArray clean = "<?xml version=\"1.0\"?>\n<CheatTable><CheatEntries><CheatEntry><ID>1</ID><Description>\"Health\"</Description>"
+                                 "<VariableType>4 Bytes</VariableType><Address>game.exe+10</Address></CheatEntry></CheatEntries></CheatTable>\n";
+        const QByteArray risky = "<?xml version=\"1.0\"?>\n<CheatTable><CheatEntries><CheatEntry><ID>1</ID><Description>\"Gold\"</Description>"
+                                 "<VariableType>4 Bytes</VariableType><Address>game.exe+20</Address></CheatEntry></CheatEntries>"
+                                 "<LuaScript>os.execute('true')</LuaScript></CheatTable>\n";
+        auto entryOf = [](const QByteArray& bytes, const char* file, const char* game, const char* process) {
+            ce::CheatTable table;
+            table.loadFromString(bytes.toStdString());
+            ce::CatalogEntry e = ce::catalogEntryFor(table, std::string_view(bytes.constData(), static_cast<size_t>(bytes.size())), file);
+            e.game = game;
+            e.processes = {process};
+            e.author = "someone";
+            e.updated = "2026-12-01";
+            return e;
+        };
+        ce::TableCatalog catalog;
+        catalog.entries = {entryOf(clean, "tables/first-game/First Game.CT", "First Game", "firstgame.exe"),
+                           entryOf(risky, "tables/second-game/second.CT", "Second Game", "second")};
+        const QByteArray index = QByteArray::fromStdString(ce::writeTableCatalog(catalog));
+        QStringList asked;
+        QByteArray firstBody = clean;
+        auto scripted = [&](const QUrl& url, qint64 most, ce::gui::TableBrowserDialog::Done done) {
+            asked << url.toString(QUrl::FullyEncoded);
+            const QString text = url.toString(QUrl::FullyEncoded);
+            QByteArray body;
+            if (text.endsWith("/index.json")) body = index;
+            else if (text.endsWith("/First%20Game.CT")) body = firstBody;
+            else if (text.endsWith("/second.CT")) body = risky;
+            else { done({}, "It is not there (the list answered 404)."); return; }
+            if (body.size() > most) { done({}, "The answer is larger than expected."); return; }
+            done(body, QString());
+        };
+        ce::gui::TableBrowserDialog browser("firstgame.exe");
+        browser.setFetch(scripted);
+        browser.setFolder(tables.path());
+        QString saved, review;
+        int downloads = 0;
+        QObject::connect(&browser, &ce::gui::TableBrowserDialog::tableDownloaded, [&](const QString& path, const QString& found) {
+            saved = path; review = found; ++downloads;
+        });
+        browser.refresh();
+        auto* only = browser.findChild<QCheckBox*>("tableOnlyGame");
+        auto* search = browser.findChild<QLineEdit*>("tableSearch");
+        auto* list = browser.findChild<QTableWidget*>("tableList");
+        check("shared tables: the list is fetched from the repository's raw files, the open game's table first and alone",
+              only && search && list && asked.size() == 1 &&
+                  asked[0] == "https://raw.githubusercontent.com/wolfyrion/Wolf-CE-tables/main/index.json" && browser.listed() == 1 &&
+                  list->item(0, 0)->text() == "First Game" && only->isChecked());
+        only->setChecked(false);
+        const int all = browser.listed();
+        search->setText("second");
+        check("shared tables: every game without the tick, and a search by word", all == 2 && browser.listed() == 1 &&
+                                                                                   list->item(0, 0)->text() == "Second Game");
+        search->clear();
+        list->selectRow(0);
+        if (const char* shot = std::getenv("SHARED_TABLES_SHOT")) {   // a picture for the docs and reviews
+            ce::gui::applyTheme(true);
+            browser.show();
+            app.processEvents();
+            browser.grab().save(QString::fromLocal8Bit(shot));
+        }
+        browser.downloadSelected();
+        const QString firstPath = saved;
+        QFile kept(firstPath);
+        check("shared tables: a table whose size and SHA-256 match is saved in the tables folder, clean",
+              downloads == 1 && firstPath == tables.path() + "/First Game.CT" && kept.open(QIODevice::ReadOnly) && kept.readAll() == clean &&
+                  review.isEmpty() && asked.last().endsWith("/tables/first-game/First%20Game.CT"));
+        browser.downloadSelected();
+        check("shared tables: the same table again is the same file, not a second copy",
+              downloads == 2 && saved == firstPath && QDir(tables.path()).entryList(QDir::Files).size() == 1);
+        firstBody = clean;
+        firstBody[30] = 'X';
+        browser.downloadSelected();
+        check("shared tables: a download that is not the listed file is not kept",
+              downloads == 2 && browser.status().contains("not kept") && QDir(tables.path()).entryList(QDir::Files).size() == 1);
+        list->selectRow(1);
+        browser.downloadSelected();
+        check("shared tables: a listed table the review holds is saved with what was found, for the user to read first",
+              downloads == 3 && saved == tables.path() + "/second.CT" && review.contains("os.execute"));
+        // A name already taken by another file: a numbered copy, nothing overwritten.
+        { QFile other(tables.path() + "/First Game.CT"); other.open(QIODevice::WriteOnly | QIODevice::Truncate); other.write("mine"); }
+        firstBody = clean;
+        list->selectRow(0);
+        browser.downloadSelected();
+        QFile mine(tables.path() + "/First Game.CT");
+        check("shared tables: a file of that name is not overwritten",
+              downloads == 4 && saved == tables.path() + "/First Game (2).CT" && mine.open(QIODevice::ReadOnly) && mine.readAll() == "mine");
+        // A list that is not one, and a repository that is not allowed.
+        ce::gui::TableBrowserDialog broken("");
+        broken.setFetch([&](const QUrl&, qint64, ce::gui::TableBrowserDialog::Done done) { done("<html>not json</html>", QString()); });
+        broken.refresh();
+        const bool unread = broken.listed() == 0 && broken.status().contains("could not be read");
+        int calls = 0;
+        ce::gui::TableBrowserDialog elsewhere("");
+        ce::CatalogSource odd;
+        odd.repository = "someone/../else";
+        elsewhere.setSource(odd);
+        elsewhere.setFetch([&](const QUrl&, qint64, ce::gui::TableBrowserDialog::Done done) { ++calls; done({}, QString()); });
+        elsewhere.refresh();
+        check("shared tables: a list that is not one is refused, and a repository that is not allowed is not asked",
+              unread && calls == 0 && elsewhere.status().contains("no valid address"));
+        // With WOLFCE_UPDATE_LIVE=1: the real network code against GitHub's raw
+        // files. A public repository without an index answers 404, which is
+        // said plainly (what a user sees until the list's repository exists).
+        if (qEnvironmentVariable("WOLFCE_UPDATE_LIVE") == "1") {
+            ce::gui::TableBrowserDialog liveList("");
+            ce::CatalogSource program;
+            program.repository = "wolfyrion/Wolf-CE";
+            liveList.setSource(program);
+            liveList.refresh();
+            for (int i = 0; i < 6000 && liveList.status().contains("Fetching"); ++i) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+                QThread::msleep(5);
+            }
+            std::printf("    live: %s\n", qPrintable(liveList.status()));
+            check("live: a repository without a list answers 404, and the window says so", liveList.status().contains("404"));
+        }
+        // Without a fetch of its own, a test run does not use the network.
+        ce::gui::TableBrowserDialog quiet("");
+        quiet.refreshOnOpen();
+        check("shared tables: a test run does not use the network", quiet.status().contains("test run"));
     }
 
     std::printf("gui update smoke: %s\n", failed ? "FAILED" : "OK");

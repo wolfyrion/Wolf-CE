@@ -7,6 +7,9 @@
 #include "core/ct_file_stream.hpp"
 #include "core/game_build.hpp"
 #include "core/table_share.hpp"
+#include "gui/table_browser.hpp"
+#include "core/table_catalog.hpp"
+#include "platform/linux/game_detect.hpp"
 #include "core/trainer_export.hpp"
 #include "core/trainer_pack.hpp"
 #include "gui/secret_store.hpp"
@@ -78,6 +81,39 @@ QString loginName() {
 } // namespace
 
 // ── Share ──
+// File > Browse Shared Tables...: the public list (gui/table_browser.hpp).
+// A downloaded table is opened only on the user's yes, with what the review
+// found in it shown first; its scripts ask before they run like any table's.
+void MainWindow::onBrowseSharedTables() {
+    // The open game, by everything it is known by: its program's names, and
+    // from Steam its app ID and title.
+    ce::RunningGame game;
+    QString label;
+    if (process_ && currentPid_ > 0) {
+        game.processes = ce::os::processProgramNames(static_cast<pid_t>(currentPid_));
+        if (const auto detected = ce::os::detectGame(static_cast<pid_t>(currentPid_))) {
+            game.title = detected->title;
+            game.steamAppId = std::strtoull(detected->appId.c_str(), nullptr, 10);
+        }
+        label = !game.title.empty() ? QString::fromStdString(game.title) : currentProcessName_;
+    }
+    auto* dialog = new TableBrowserDialog(game, label, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &TableBrowserDialog::tableDownloaded, this, [this, dialog](const QString& path, const QString& review) {
+        QMessageBox box(QMessageBox::Question, tr("Shared table"), tr("The table was saved as %1.").arg(path), QMessageBox::NoButton, dialog);
+        box.setInformativeText(review.isEmpty()
+                                   ? tr("Open it now? Its scripts ask before they run.")
+                                   : tr("The check found this in it, and a person let it into the list anyway. Read it before you "
+                                        "switch a cheat on:\n\n%1\nOpen it now?").arg(review));
+        auto* open = box.addButton(tr("&Open"), QMessageBox::AcceptRole);
+        box.addButton(tr("&Not Now"), QMessageBox::RejectRole);
+        box.exec();
+        if (box.clickedButton() == open) loadTableFromPath(path);
+    });
+    dialog->show();
+    dialog->refreshOnOpen();
+}
+
 void MainWindow::onShareTable() {
     const CheatTable table = buildCheatTable();
     if (table.entries.empty()) {
@@ -99,6 +135,17 @@ void MainWindow::onShareTable() {
     if (!shared.warnings.empty()) {
         review += "\n" + tr("Look at these before sharing (scripts are not changed):") + "\n";
         for (const auto& line : shared.warnings) review += "  " + QString::fromStdString(line) + "\n";
+    }
+    // What the shared tables list's review will say (core/table_catalog), so
+    // the sharer knows before sending it.
+    const ce::TableReview listReview = ce::reviewTableScripts(shared.table);
+    review += "\n";
+    if (listReview.clean()) {
+        review += tr("For the shared tables list (File > Browse Shared Tables...): its check finds nothing to hold this table for.") + "\n";
+    } else {
+        review += tr("For the shared tables list (File > Browse Shared Tables...): its check will hold this table until a person has read it, for:") + "\n";
+        for (const auto& finding : listReview.findings)
+            review += QStringLiteral("  %1: %2\n").arg(QString::fromStdString(finding.where), QString::fromStdString(finding.detail));
     }
     auto* intro = new QLabel(tr("The copy for sharing, compared with your table:"));
     intro->setWordWrap(true);

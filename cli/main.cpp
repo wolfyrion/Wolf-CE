@@ -88,6 +88,9 @@
 #include <csignal>
 #include <ctime>
 #include <set>
+#include <chrono>
+#include "core/table_catalog.hpp"
+#include "core/json.hpp"
 #include <fcntl.h>
 #include <vector>
 #include <algorithm>
@@ -187,6 +190,10 @@ static void usage() {
         "  lua <script.lua>|-e <code>|-  Run a Lua script (same API as the GUI console)\n"
         "  lua                           Interactive Lua REPL\n"
         "  table-check <file.CT>         Report what in a cheat table would not work here\n"
+        "  table-review <table> [--json] The review before a table is shared: programs started,\n"
+        "                                files, the network, hidden code (1 when something is found)\n"
+        "  table-catalog <folder>        The index of a shared tables repository (--approved <file>)\n"
+        "  table-search <index> [words]  Tables in an index (--process <name>: for that game)\n"
         "  table-versions <table>        The scripts a table keeps for other game versions;\n"
         "                                --keep <other> --label <version> --out <file> merges two tables\n"
         "  table-game-check <pid> <table> Check a table's aobscan patterns in the running\n"
@@ -3747,6 +3754,158 @@ static int cmd_gamemaker_data(int argc, char** argv) {
 
 // wolfce-cli lua-check <file.lua>: a Lua script's syntax error and the
 // functions it calls that this build lacks, by line; nothing runs.
+// Shared tables (core/table_catalog): the review a table gets before it is
+// listed, the index of a tables repository, and a search in an index.
+static std::optional<std::string> readWholeFile(const std::string& path, size_t most) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    std::string bytes;
+    char buffer[65536];
+    while (in.read(buffer, sizeof(buffer)) || in.gcount() > 0) {
+        bytes.append(buffer, static_cast<size_t>(in.gcount()));
+        if (bytes.size() > most) return std::nullopt;
+    }
+    return bytes;
+}
+
+// table-review FILE [--json]: 0 clean, 1 held for a person, 2 not read.
+static int cmd_table_review(int argc, char** argv) {
+    if (argc < 3) { std::fprintf(stderr, "Usage: wolfce-cli table-review <table> [--json]\n"); return 2; }
+    const bool asJson = argc > 3 && !strcmp(argv[3], "--json");
+    const auto bytes = readWholeFile(argv[2], kSharedTableMaxBytes + 1);
+    if (!bytes) { std::fprintf(stderr, "Cannot read %s (or it is larger than a shared table may be)\n", argv[2]); return 2; }
+    TableReview review = reviewTableBytes(*bytes);
+    CheatTable table;
+    // A file that is not text is not parsed: the review of its bytes says why.
+    if (review.clean() || bytes->size() <= kSharedTableMaxBytes) {
+        if (table.loadAuto(argv[2])) review = reviewSharedTable(table, *bytes);
+        else review.findings.push_back({"format", "the file", "It does not load as a table."});
+    }
+    if (asJson) std::printf("%s\n", tableReviewJson(review).c_str());
+    else std::fputs(formatTableReview(review, std::string("Review of ") + argv[2]).c_str(), stdout);
+    return review.clean() ? 0 : 1;
+}
+
+// table-catalog DIR [--approved FILE]: the index of a tables repository on
+// stdout. DIR/tables/<game folder>/game.json names the game ("game",
+// "steam_app_id", "processes", and per table "tables": {"x.CT": {"title",
+// "author", "game_version"}}); every .CT and .wce beside it is reviewed. A
+// table the review holds is listed only when its SHA-256 is in the approved
+// file (one per line, a person looked at it). Returns 1 when a table was
+// left out.
+static int cmd_table_catalog(int argc, char** argv) {
+    if (argc < 3) { std::fprintf(stderr, "Usage: wolfce-cli table-catalog <repository folder> [--approved <file>]\n"); return 2; }
+    namespace fs = std::filesystem;
+    const fs::path root = argv[2];
+    std::set<std::string> approved;
+    if (argc > 4 && !strcmp(argv[3], "--approved")) {
+        std::ifstream in(argv[4]);
+        for (std::string line; std::getline(in, line);) {
+            std::string hex;
+            for (const char c : line) {
+                if (!std::isxdigit(static_cast<unsigned char>(c))) break;
+                hex += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            if (hex.size() == 64) approved.insert(hex);
+        }
+    }
+    std::error_code ec;
+    std::vector<fs::path> folders;
+    for (fs::directory_iterator it(root / "tables", ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_directory(ec) && !it->is_symlink(ec)) folders.push_back(it->path());
+    std::sort(folders.begin(), folders.end());
+    TableCatalog catalog;
+    int left = 0;
+    for (const auto& folder : folders) {
+        const auto meta = readWholeFile((folder / "game.json").string(), 1u << 20);
+        json::Value game;
+        if (!meta || !json::parse(*meta, game) || !game.isObject() || game.getString("game").value_or("").empty()) {
+            std::fprintf(stderr, "%s: no game.json that names the game; its tables are left out\n", folder.filename().c_str());
+            ++left;
+            continue;
+        }
+        std::vector<fs::path> files;
+        for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_regular_file(ec) && !it->is_symlink(ec)) files.push_back(it->path());
+        std::sort(files.begin(), files.end());
+        for (const auto& file : files) {
+            const std::string relative = "tables/" + folder.filename().string() + "/" + file.filename().string();
+            if (file.filename() == "game.json") continue;
+            if (!catalogPathAllowed(relative)) {
+                std::fprintf(stderr, "%s: not a table name a catalog may list; left out\n", relative.c_str());
+                ++left;
+                continue;
+            }
+            const auto bytes = readWholeFile(file.string(), kSharedTableMaxBytes + 1);
+            CheatTable table;
+            if (!bytes || !table.loadAuto(file.string())) {
+                std::fprintf(stderr, "%s: does not load as a table; left out\n", relative.c_str());
+                ++left;
+                continue;
+            }
+            CatalogEntry entry = catalogEntryFor(table, *bytes, relative);
+            const TableReview review = reviewSharedTable(table, *bytes);
+            if (!review.clean() && !approved.count(entry.sha256)) {
+                std::fputs(formatTableReview(review, relative + ": left out").c_str(), stderr);
+                ++left;
+                continue;
+            }
+            entry.game = *game.getString("game");
+            if (const auto app = game.getInt("steam_app_id"); app && *app > 0) entry.steamAppId = static_cast<uint64_t>(*app);
+            if (const json::Value* list = game.get("processes"); list && list->isArray())
+                for (const auto& name : list->arrayValue)
+                    if (name.isString() && !name.stringValue.empty()) entry.processes.push_back(name.stringValue);
+            if (const json::Value* tables = game.get("tables"); tables && tables->isObject())
+                if (const json::Value* own = tables->get(file.filename().string()); own && own->isObject()) {
+                    if (const auto v = own->getString("title"); v && !v->empty()) entry.title = *v;
+                    if (const auto v = own->getString("author"); v && !v->empty()) entry.author = *v;
+                    if (const auto v = own->getString("game_version"); v && !v->empty()) entry.gameVersion = *v;
+                }
+            // The day the file last changed (a checkout sets it from the commit).
+            const auto changed = fs::last_write_time(file, ec);
+            if (!ec) {
+                const auto system = std::chrono::clock_cast<std::chrono::system_clock>(changed);
+                const std::time_t when = std::chrono::system_clock::to_time_t(system);
+                std::tm day{};
+                gmtime_r(&when, &day);
+                char text[16];
+                std::strftime(text, sizeof(text), "%Y-%m-%d", &day);
+                entry.updated = text;
+            }
+            catalog.entries.push_back(std::move(entry));
+        }
+    }
+    const std::string index = writeTableCatalog(catalog);
+    // What is written must read back: an index this build would refuse is not published.
+    if (const auto back = parseTableCatalog(index); !back) {
+        std::fprintf(stderr, "The index would not be read back: %s\n", back.error().c_str());
+        return 2;
+    }
+    std::printf("%s\n", index.c_str());
+    std::fprintf(stderr, "%zu table(s) listed, %d left out\n", catalog.entries.size(), left);
+    return left ? 1 : 0;
+}
+
+// table-search INDEX [words...] [--process NAME]: the entries of an index file that match.
+static int cmd_table_search(int argc, char** argv) {
+    if (argc < 3) { std::fprintf(stderr, "Usage: wolfce-cli table-search <index.json> [words...] [--process <name>]\n"); return 2; }
+    const auto bytes = readWholeFile(argv[2], kTableCatalogMaxBytes + 1);
+    if (!bytes) { std::fprintf(stderr, "Cannot read %s\n", argv[2]); return 2; }
+    const auto catalog = parseTableCatalog(*bytes);
+    if (!catalog) { std::fprintf(stderr, "%s: %s\n", argv[2], catalog.error().c_str()); return 2; }
+    std::string query, process;
+    for (int i = 3; i < argc; ++i) {
+        if (!strcmp(argv[i], "--process") && i + 1 < argc) process = argv[++i];
+        else query += (query.empty() ? "" : " ") + std::string(argv[i]);
+    }
+    const auto found = searchTableCatalog(*catalog, query, process);
+    for (const CatalogEntry* e : found)
+        std::printf("%-28s %-44s %3d cheat(s)  %s  %s\n", e->game.substr(0, 28).c_str(), e->title.substr(0, 44).c_str(), e->cheats,
+                    e->updated.c_str(), e->file.c_str());
+    std::printf("%zu of %zu table(s)\n", found.size(), catalog->entries.size());
+    return found.empty() ? 1 : 0;
+}
+
 static int cmd_lua_check(int argc, char** argv) {
     if (argc < 3) { std::fprintf(stderr, "Usage: wolfce-cli lua-check <file.lua>\n"); return 1; }
     std::ifstream in(argv[2], std::ios::binary);
@@ -4609,6 +4768,9 @@ int main(int argc, char** argv) {
 
     if (!strcmp(cmd, "table-check") && argc >= 3) return cmd_table_check(argc, argv);
     if (!strcmp(cmd, "table-versions")) return cmd_table_versions(argc, argv);
+    if (!strcmp(cmd, "table-review")) return cmd_table_review(argc, argv);
+    if (!strcmp(cmd, "table-catalog")) return cmd_table_catalog(argc, argv);
+    if (!strcmp(cmd, "table-search")) return cmd_table_search(argc, argv);
     if (!strcmp(cmd, "game-profile") && argc >= 3) return cmd_game_profile(argc, argv);
     if (!strcmp(cmd, "table-corpus")) return cmd_table_corpus(argc, argv);
     if (!strcmp(cmd, "rpgmaker-save")) return cmd_rpgmaker_save(argc, argv);

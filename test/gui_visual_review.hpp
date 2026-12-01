@@ -366,7 +366,7 @@ static int renderGuiReview(const QString& directory, pid_t pid, uintptr_t valueA
                      {"Connect to GDB / QEMU...", "gdb"}, {"Memory Allocations...", "allocations"},
                      {"Structure Spider...", "structure-spider"}, {"Group Scan Generator...", "group-scan"},
                      {"Wait for process...", "wait-process"}, {"Export Trainer...", "export-trainer"},
-                     {"Share Table...", "share-table"},
+                     {"Share Table...", "share-table"}, {"Browse Shared Tables...", "shared-tables"},
                      // Breakpoint list and Lua Engine... open the debugger (a process is
                      // needed) and a dock in the main window, which its own shots show.
                      {"LÖVE / Lua browser...", "lua-browser"},

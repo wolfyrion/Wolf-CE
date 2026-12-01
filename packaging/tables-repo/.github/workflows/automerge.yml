@@ -1,0 +1,43 @@
+# A pull request whose tables passed the review is merged by itself when
+# all of this holds: the repository variable AUTO_MERGE is "true", the
+# author has had a pull request merged here before (a first one always
+# waits for a maintainer), and the pull request only adds new tables and a
+# new game's game.json. A change to a file that is already there (someone's
+# table, a game's names), approved.txt and the checks themselves always
+# wait for a maintainer.
+#
+# This job has write access, so it never checks out or runs anything from
+# the pull request: it runs from the main branch and only asks GitHub's API.
+name: automerge
+on:
+  workflow_run:
+    workflows: [review]
+    types: [completed]
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  automerge:
+    if: ${{ vars.AUTO_MERGE == 'true' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Merge when every condition holds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          # The open pull request whose head is the commit that was reviewed.
+          number=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq ".[] | select(.head.sha == \"$SHA\" and .base.ref == \"main\") | .number" | head -1)
+          [ -n "$number" ] || { echo "No open pull request for $SHA into main"; exit 0; }
+          author=$(gh api "repos/$REPO/pulls/$number" --jq .user.login)
+          # Only new tables and a new game.json; nothing changed, removed or renamed.
+          bad=$(gh api "repos/$REPO/pulls/$number/files" --paginate --jq '.[] | select((.status != "added") or (.filename | test("^tables/[A-Za-z0-9._-]+/(game\\.json|[^/]+\\.(CT|ct|wce))$") | not)) | .filename')
+          if [ -n "$bad" ]; then echo "Waits for a maintainer: it does more than add tables:"; echo "$bad"; exit 0; fi
+          # A first pull request waits for a maintainer.
+          merged=$(gh api -X GET search/issues -f q="repo:$REPO is:pr is:merged author:$author" --jq .total_count)
+          if [ "$merged" -lt 1 ]; then echo "Waits for a maintainer: the first pull request of $author"; exit 0; fi
+          gh pr merge "$number" --repo "$REPO" --squash --match-head-commit "$SHA"
+          echo "Merged #$number of $author"

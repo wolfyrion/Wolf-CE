@@ -264,6 +264,28 @@ def playstation2():
     return bytes(elf)
 
 
+def gamecube():
+    """GameCube, a .dol at 0x80003100 (Dolphin starts it without the console's IPL): RAM 0x80100000."""
+    code = [0x3C608010,   # lis  r3, 0x8010
+            0x3C805A5A,   # lis  r4, 0x5A5A
+            0x60841234,   # ori  r4, r4, 0x1234
+            0x90830000,   # stw  r4, 0(r3)
+            0x80A30004,   # loop: lwz r5, 4(r3)
+            0x38A50001,   # addi r5, r5, 1
+            0x90A30004,   # stw  r5, 4(r3)
+            0x80C30000,   # lwz  r6, 0(r3)
+            0x90C30008,   # stw  r6, 8(r3)
+            0x4BFFFFEC]   # b    loop
+    text = b"".join(struct.pack(">I", word) for word in code)
+    text += b"\0" * (-len(text) % 32)
+    header = bytearray(0x100)
+    struct.pack_into(">I", header, 0x00, 0x100)        # text 0: file offset
+    struct.pack_into(">I", header, 0x48, 0x80003100)   # text 0: address
+    struct.pack_into(">I", header, 0x90, len(text))    # text 0: size
+    struct.pack_into(">I", header, 0xE0, 0x80003100)   # entry point
+    return bytes(header) + text
+
+
 def dreamcast():
     """Dreamcast, a plain SH-4 ELF at 0x8C010000 (Flycast boots it with its own
     BIOS replacement): system RAM 0x0C100000, used through 0x8C100000."""
@@ -308,7 +330,8 @@ def dos():
                   0xEB, 0xEE])                         # jmp loop
 
 
-PROGRAMS = {"wolfce.sfc": snes, "wolfce.z64": n64, "wolfce.md": mega_drive, "wolfce.nes": nes,
+PROGRAMS = {"wolfce-gc.dol": gamecube,
+            "wolfce.sfc": snes, "wolfce.z64": n64, "wolfce.md": mega_drive, "wolfce.nes": nes,
             "wolfce.gba": gba, "wolfce.gb": game_boy, "wolfce.pce": pc_engine, "wolfce.nds": nintendo_ds,
             "wolfce.elf": psp, "wolfce-ps2.elf": playstation2, "wolfce-dc.elf": dreamcast, "wolfce.com": dos, "wolfce.sms": master_system}
 

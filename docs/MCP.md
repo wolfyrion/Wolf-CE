@@ -112,6 +112,7 @@ client that started it; it opens no network port.
 | `java_freeze` | Keep a Java field at a value, or let it go (needs writes) |
 | `check_trainer` | A trainer file, without running it: for a `.wce`, whether it is signed and unchanged; for a program, whether its runner is this Wolf CE's, the signer, whether it changed, the game it changes and what each cheat does. Read only |
 | `check_table_in_game` | A table file's patterns against the attached game version: cheats an update broke, cheats for another game, cheats whose switch-off writes back wrong bytes, how many of the broken cheats a repaired copy would fix (`repairable_cheats`), and what it would change (patterns moved to the closest code, restore bytes set to the game's) or leave for a fix by hand. Read only |
+| `review_table_for_sharing` | A table file read without running it: what the shared tables list would hold it for (programs started, files, the network, libraries, hidden code, files inside it) |
 | `check_script_safety` | An Auto Assembler script read without running it: the game's instructions moved into the cave but never run, a restore of the wrong length |
 | `pointer_scan`, `pointer_rescan` | Find pointer paths to a value the game moves, and keep the ones that still work after it moves |
 | `repair_pointer` | After a game update, propose the same offsets from nearby static slots for a pointer record that stopped reading; with the value the game shows, the slot that leads to it comes first (changes nothing) |

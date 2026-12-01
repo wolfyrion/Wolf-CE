@@ -47,9 +47,15 @@ CASES = [
     ("blastem", "wolfce.md", 0xFF0000, "Mega Drive"),
     ("mesen", "wolfce.nes", 0x0010, "NES"),
     ("sameboy", "wolfce.gb", 0xC000, "Game Boy"),
+    # (mGBA runs Game Boy games too, but does not take the test program for
+    # one; how it tells the two consoles apart is checked in cecore_test.)
     ("mednafen_pce", "wolfce.pce", 0x1F0000, "PC Engine"),
     ("mednafen_supergrafx", "wolfce.pce", 0x1F0000, "PC Engine"),
     ("desmume", "wolfce.nds", 0x02200000, "Nintendo DS"),
+    # Dolphin as a RetroArch core (the standalone Dolphin is in
+    # test/bios_emulator_gate.py), and bsnes-hd, which answers as bsnes does.
+    ("dolphin", "wolfce-gc.dol", 0x80100000, "GameCube / Wii"),
+    ("bsnes_hd_beta", "wolfce.sfc", 0x7E0000, "SNES", "reports no system RAM"),
     ("mupen64plus", "wolfce.z64", 0x80100000, "Nintendo 64"),   # standalone
     # Standalone emulators with no interface to ask: the RAM is placed by the
     # marker, found by a scan of the emulator as a user would find a value.
@@ -60,6 +66,10 @@ CASES = [
 MARKER = 0x5A5A1234
 # Where each test program's code runs in console RAM (None: found by its first
 # bytes), its first instruction's mnemonic, and an instruction to assemble.
+# Emulators that map the console RAM twice and write it through the other
+# mapping (fast memory): a watchpoint never sees the writer, and the tools
+# must say so.
+DOUBLE_MAPPED = {"melonds", "dolphin"}
 CODE = {
     "Nintendo 64": (0x80000400, "lui", "addiu $t0, $t0, 1"),
     "PSP": (0x08804000, "lui", "addiu $t0, $t0, 1"),
@@ -268,6 +278,18 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
             checks["cheat-writes"] = code == 0 and read(spare + 4, "u16") == 0xABCD and read(spare + 8, "u8") == 0xEF
             code, _ = cheat(f"patch=1,EE,2{spare + 0xC:07X},extended,0000BEEF")
             checks["cheat-pnach"] = code == 0 and read(spare + 0xC, "u32") == 0xBEEF
+        elif console == "GameCube / Wii":
+            # Gecko: 32-bit and 16-bit writes by the address without its 0x80,
+            # and an "if equal" that holds and one that does not.
+            cli(tool, pid, "write", hex(spare), "0", "u32")
+            low = spare & 0x00FFFFFF
+            code, _ = cheat(f"04{low:06X} 0000BEEF+02{low + 4:06X} 0000ABCD")
+            checks["cheat-writes"] = code == 0 and read(spare, "u32") == 0xBEEF and read(spare + 4, "u16") == 0xABCD
+            mark = marker_at & 0x00FFFFFF
+            cheat(f"20{mark:06X} 00000000+04{low + 8:06X} 00000055+E0000000 80008000")
+            back = read(spare + 8, "u32")
+            cheat(f"20{mark:06X} 5A5A1234+04{low + 8:06X} 00000077+E0000000 80008000")
+            checks["cheat-condition"] = back != 0x55 and read(spare + 8, "u32") == 0x77
         elif console == "Dreamcast":
             # CodeBreaker: the address without its 0x8C; a 16-bit condition for the next code.
             low = marker_at & 0xFFFFFF
@@ -323,7 +345,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
         code, listing = cli(tool, pid, "scan", hex(MARKER), "u32")
         checks["cli-scan"] = code == 0 and hex(marker_at) in listing.lower().split()
         # The marker as bytes in the console's order (a text or byte-pattern scan).
-        pattern = MARKER.to_bytes(4, "big" if console in ("Nintendo 64", "Mega Drive") else "little").hex(" ")
+        pattern = MARKER.to_bytes(4, "big" if console in ("Nintendo 64", "Mega Drive", "GameCube / Wii") else "little").hex(" ")
         code, listing = cli(tool, pid, "scan", pattern, "bytes")
         checks["bytes-scan"] = code == 0 and hex(marker_at) in listing.lower().split()
         # Lua: getConsoleRam() (or placeConsoleRam()) reports the region and registers CONSOLE_RAM.
@@ -391,7 +413,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
         code, writers = cli(tool, pid, "watch", hex(watch_at), "2", watch_type)
         found = re.search(r"(\d+) host instruction", writers)
         checks["find-writes"] = code == 0 and found is not None and int(found.group(1)) > 0
-        if core == "melonds":
+        if core in DOUBLE_MAPPED:
             # melonDS writes its RAM through a second (fast-memory) mapping:
             # the tool must say so rather than report no writer.
             checks["find-writes"] = code != 0 and "maps the console RAM twice" in writers
@@ -402,7 +424,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
                               f"assert(openProcess({pid})); assert({lua_find}); "
                               f"local w = assert(findWhatWritesConsoleRam({watch_at}, 2, {2 if watch_type == 'u16' else 4})); "
                               "assert(#w > 0 and w[1].hitCount > 0, 'no writers'); print('LUA_CONSOLE_WRITERS=PASSED')"]
-                             if core != "melonds" else
+                             if core not in DOUBLE_MAPPED else
                              [tool, "lua", "-e", f"assert(openProcess({pid})); assert({lua_find}); "
                               f"local w, why = findWhatWritesConsoleRam({watch_at}, 1, 4); "
                               "assert(w == nil and why:find('twice'), tostring(why)); print('LUA_CONSOLE_WRITERS=PASSED')"],
@@ -449,7 +471,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
             cli(tool, pid, "write", hex(marker_at), hex(MARKER), "u32")
             env = dict(os.environ, QT_QPA_PLATFORM="offscreen", WOLFCE_CONSOLE_POINTERS="1",
                        WOLFCE_CONSOLE_CODE=f"{hex(code_at)}:{CODE[console][1]}" if code_at else "",
-                       WOLFCE_CONSOLE_WRITERS=f"{hex(watch_at)}:{2 if watch_type == 'u16' else 4}" if core != "melonds" else "",
+                       WOLFCE_CONSOLE_WRITERS=f"{hex(watch_at)}:{2 if watch_type == 'u16' else 4}" if core not in DOUBLE_MAPPED else "",
                        LD_LIBRARY_PATH=str(pathlib.Path(tool).parent.parent / "lib"))
             # A Mega Drive 32-bit value spans two stored words, so the window
             # (rightly) offers it 16 bits at a time: check the high half there.
@@ -464,7 +486,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
         # unscathed). melonDS must refuse: its writer is never seen.
         code, traced = cli(tool, pid, "trace", hex(watch_at), "8", watch_type)
         steps = re.search(r"(\d+) step\(s\) traced", traced)
-        if core == "melonds":
+        if core in DOUBLE_MAPPED:
             checks["trace"] = code != 0 and "maps the console RAM twice" in traced
         else:
             checks["trace"] = code == 0 and steps is not None and int(steps.group(1)) > 0

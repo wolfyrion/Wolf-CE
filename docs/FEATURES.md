@@ -294,6 +294,12 @@ folder or login it says so instead of changing them. The copy keeps the
 game versions it was checked against, and a short summary to post with it
 goes on the clipboard.
 
+File > Browse Shared Tables... searches a public list of tables other
+people shared, shows those for the game that is open, and downloads one
+into your tables folder. Every table is reviewed before it is listed, a
+download is checked against the list's checksum, and nothing is run by
+downloading: see [SHARED_TABLES.md](SHARED_TABLES.md).
+
 File > Export Trainer... makes a trainer, in one of two kinds:
 
 - a Wolf CE trainer, one `.wce` file: a double-click opens it as a small

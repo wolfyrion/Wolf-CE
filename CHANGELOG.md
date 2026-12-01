@@ -3,6 +3,42 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.6: shared tables, Dolphin as a core, the newer mGBA (2026-12-01)
+
+- Shared tables: File > Browse Shared Tables... searches a public list of
+  tables by game, shows the tables of the game that is open, and downloads
+  one into the tables folder. A download is kept only when its size and
+  SHA-256 are the ones the list names and it is plain text; nothing is
+  run, and a table's scripts ask before they run as always. The list is
+  the public repository `wolfyrion/Wolf-CE-tables`; how to add a table is
+  in its README.
+- File > Share Table... also says what the shared tables list's check
+  will find in the copy, before you send it.
+- Shared tables for the game that is open are found by the names its
+  program goes by (a Windows game with or without `.exe`), its Steam app
+  ID, or its title.
+- The Game page's "Find tables online" menu starts with Wolf CE's shared
+  tables. The AI assistant and the MCP server have
+  `review_table_for_sharing`.
+- `wolfce-cli table-review` reads a table without running it and says
+  what a shared table should not do: start programs, touch files, use the
+  network, load libraries, hide its code, carry files inside it.
+  `table-catalog` writes a list from a folder of tables and `table-search`
+  searches one. See docs/SHARED_TABLES.md.
+- The roadmap says why there will be no Flatpak: a Flatpak app cannot
+  see a game running outside its sandbox.
+- Emulators: Dolphin as a RetroArch core is the GameCube (its RAM from
+  `0x80000000`, also by `0xC0000000` and by the physical address), with
+  Gecko codes; checked on the running core. bsnes-hd is told apart like
+  bsnes: it reports no RAM, and Wolf CE says so.
+- mGBA cores from September 2026 on: a Game Boy Advance game was taken
+  for a Game Boy game, so its addresses were wrong (the core now names 32
+  KiB of RAM for both). The two are told apart by the core's video RAM,
+  and the Advance's 256 KiB are used.
+- A value added to the address list from the Find Console RAM window is
+  read in the console's byte order when the emulator keeps it big-endian
+  (Dolphin, standalone or as a core): it showed byte-swapped.
+
 ## v2.2.5: the PlayStation 2 on a running emulator, 21 cores, a pointer scan from an object (2026-12-01)
 
 - Emulators: the PlayStation 2 on the Play! RetroArch core. Wolf CE finds

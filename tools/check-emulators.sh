@@ -15,5 +15,5 @@ nice -n 19 podman build -q -t wolfce-emulators -f test/emulators/Containerfile t
 cmake --install "$build" --prefix "$work/wolfce" >/dev/null
 cp "$build/gui_guest_scan_smoke" "$work/wolfce/bin/"   # the Find Console RAM window, offscreen
 python3 test/emulator_roms.py "$work/roms"
-nice -n 19 podman run --rm --init --cap-add SYS_PTRACE -v "$PWD/test:/test:ro" -v "$work:/work" wolfce-emulators \
+nice -n 19 podman run --rm --init --shm-size=4g --cap-add SYS_PTRACE -v "$PWD/test:/test:ro" -v "$work:/work" wolfce-emulators \
     python3 /test/console_ram_gate.py /work/wolfce/bin/wolfce-cli /work/roms --report /work/console-ram.json "${only[@]}"

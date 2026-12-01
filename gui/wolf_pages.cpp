@@ -1688,6 +1688,9 @@ void MainWindow::showTableSearchMenu(QWidget* anchor) {
         return;
     }
     QMenu menu(this);
+    // Wolf CE's own list first: checked tables, downloaded here.
+    menu.addAction(tr("Wolf CE's Shared Tables..."), this, &MainWindow::onBrowseSharedTables);
+    menu.addSeparator();
     menu.addAction(tr("Tables for %1:").arg(game))->setEnabled(false);
     for (const auto& link : ce::tableSearchLinks(game.toStdString())) {
         const QUrl url(QString::fromStdString(link.url));

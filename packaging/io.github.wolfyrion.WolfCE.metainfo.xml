@@ -41,6 +41,14 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.6" date="2026-12-01">
+      <description>
+        <p>Shared tables: a public list of checked tables, searched by
+        game and downloaded with a click. Dolphin as a RetroArch core for
+        the GameCube. Game Boy Advance games on newer mGBA cores are
+        recognised again.</p>
+      </description>
+    </release>
     <release version="2.2.5" date="2026-12-01">
       <description>
         <p>The PlayStation 2 on the Play! core, checked on the running

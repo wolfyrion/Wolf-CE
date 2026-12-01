@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask for a table
+    url: https://github.com/wolfyrion/Wolf-CE-tables/discussions
+    about: A table you wish existed, or a question about one.
+  - name: A problem with Wolf CE itself
+    url: https://github.com/wolfyrion/Wolf-CE/issues/new/choose
+    about: Bugs in the program go to its own repository.

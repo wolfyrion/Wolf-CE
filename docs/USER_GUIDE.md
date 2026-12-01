@@ -40,7 +40,13 @@ Steam name, or else the table's or program's name) on the FearLess Cheat
 Engine forum, on GitHub (`.CT` files) and on the web, opened in your browser.
 Download a table there, then bring it in with **+ Import** on the Start page;
 the table check then says whether it fits your version of the game. Wolf CE
-only opens the searches: it downloads nothing itself.
+only opens those searches: it downloads nothing from these sites itself.
+
+The first entry of that menu, and **File > Browse Shared Tables...**, is
+Wolf CE's own list: tables that were checked before they were listed,
+shown for the game that is open and downloaded into your tables folder
+with a click. See [SHARED_TABLES.md](SHARED_TABLES.md) for what is checked
+and what goes over the network.
 
 ---
 

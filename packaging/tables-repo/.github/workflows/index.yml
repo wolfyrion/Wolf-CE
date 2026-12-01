@@ -1,0 +1,47 @@
+# After a merge: index.json, the list Wolf CE reads, is written again from
+# the tables on main and committed.
+name: index
+on:
+  push:
+    branches: [main]
+    paths: ["tables/**", "approved.txt"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: index
+jobs:
+  index:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Wolf CE's command line tool, from its latest release, checked against its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/wolfce" && cd "$RUNNER_TEMP/wolfce"
+          gh release download -R wolfyrion/Wolf-CE --pattern 'WolfCE-*-x86_64.AppImage' --pattern 'WolfCE-*-x86_64.AppImage.sha256'
+          sha256sum -c WolfCE-*-x86_64.AppImage.sha256
+          chmod +x WolfCE-*-x86_64.AppImage
+          ./WolfCE-*-x86_64.AppImage --appimage-extract >/dev/null
+          echo "$PWD/squashfs-root/usr/bin" >> "$GITHUB_PATH"
+      - name: Each table's date is the day of its last commit
+        run: |
+          git ls-files -z 'tables/*/*' | while IFS= read -r -d '' file; do
+            touch -d "$(git log -1 --format=%cI -- "$file")" "$file"
+          done
+      - name: Write the list
+        run: |
+          wolfce-cli table-catalog . --approved approved.txt > "$RUNNER_TEMP/index.json" || true
+          test -s "$RUNNER_TEMP/index.json"
+          cp "$RUNNER_TEMP/index.json" index.json
+      - name: Commit it when it changed
+        run: |
+          if ! git diff --quiet -- index.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -q -m "The list, written again" index.json
+            git push -q
+          fi

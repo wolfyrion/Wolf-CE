@@ -3622,17 +3622,19 @@ void MainWindow::addEmulatorMenu(QMenu* menu) {
             luaResolver_.registerNamedSymbol(ram.hostBase, "CONSOLE_RAM");
         });
         connect(dlg, &ConsoleRamDialog::addressSelected, this,
-                [this](const QString& expression, ce::ValueType type, const QString& description) {
-                    const uintptr_t address = luaResolver_.lookup(expression.section('+', 0, 0).toStdString()) +
-                                              expression.section('+', 1).toULongLong(nullptr, 16);
-                    addressListModel_->addEntry(address, type, description, expression);
-                });
-        connect(dlg, &ConsoleRamDialog::cheatSelected, this,
-                [this](const QString& expression, ce::ValueType type, const QString& description, const QString& value,
-                       bool enable) {
+                [this, dlg](const QString& expression, ce::ValueType type, const QString& description) {
                     const uintptr_t address = luaResolver_.lookup(expression.section('+', 0, 0).toStdString()) +
                                               expression.section('+', 1).toULongLong(nullptr, 16);
                     const int id = addressListModel_->addEntry(address, type, description, expression);
+                    if (dlg->valuesBigEndian()) addressListModel_->setEntryBigEndian(addressListModel_->rowOfId(id), true);
+                });
+        connect(dlg, &ConsoleRamDialog::cheatSelected, this,
+                [this, dlg](const QString& expression, ce::ValueType type, const QString& description, const QString& value,
+                            bool enable) {
+                    const uintptr_t address = luaResolver_.lookup(expression.section('+', 0, 0).toStdString()) +
+                                              expression.section('+', 1).toULongLong(nullptr, 16);
+                    const int id = addressListModel_->addEntry(address, type, description, expression);
+                    if (dlg->valuesBigEndian()) addressListModel_->setEntryBigEndian(addressListModel_->rowOfId(id), true);
                     addressListModel_->setEntryActivateValue(addressListModel_->rowOfId(id), value);
                     if (enable) addressListModel_->setActive(id, true);
                 });

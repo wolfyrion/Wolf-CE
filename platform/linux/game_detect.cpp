@@ -211,4 +211,35 @@ std::string otherTrainerIn(pid_t pid) {
     return {};
 }
 
+std::vector<std::string> processProgramNames(pid_t pid) {
+    std::vector<std::string> names;
+    auto add = [&](std::string name) {
+        if (const size_t slash = name.find_last_of("/\\"); slash != std::string::npos) name.erase(0, slash + 1);
+        while (!name.empty() && (name.back() == '\n' || name.back() == ' ')) name.pop_back();
+        if (name.size() > 200) name.resize(200);
+        if (!name.empty() && std::find(names.begin(), names.end(), name) == names.end()) names.push_back(std::move(name));
+    };
+    const std::string base = "/proc/" + std::to_string(pid);
+    std::error_code ec;
+    const auto exe = std::filesystem::read_symlink(base + "/exe", ec);
+    if (!ec) {
+        std::string path = exe.string();
+        if (const size_t deleted = path.rfind(" (deleted)"); deleted != std::string::npos && deleted + 10 == path.size()) path.resize(deleted);
+        add(path);
+    }
+    {
+        std::ifstream in(base + "/cmdline", std::ios::binary);
+        std::string first;
+        std::getline(in, first, '\0');
+        add(first);
+    }
+    {
+        std::ifstream in(base + "/comm");
+        std::string comm;
+        std::getline(in, comm);
+        add(comm);
+    }
+    return names;
+}
+
 } // namespace ce::os

@@ -104,8 +104,11 @@ static int consoleRamCheck(int argc, char** argv) {
     add->click();
     uint32_t value = 0;
     const uintptr_t host = base + expression.section('+', 1).toULongLong(nullptr, 16);
-    const bool read = expression.startsWith("CONSOLE_RAM+") && proc.read(host, &value, size) &&
-                      value == std::strtoul(argv[4], nullptr, 0);
+    // An emulator that keeps the console's big-endian bytes (Dolphin) says so,
+    // and the record reads them in that order.
+    const bool readBytes = expression.startsWith("CONSOLE_RAM+") && proc.read(host, &value, size);
+    if (dialog.valuesBigEndian()) value = size == 2 ? __builtin_bswap16(static_cast<uint16_t>(value)) : __builtin_bswap32(value);
+    const bool read = readBytes && value == std::strtoul(argv[4], nullptr, 0);
     // A cheat code (ADDRESS:VALUE, one byte at marker+1): one record that
     // freezes 0x5A when switched on, at the place of that console byte.
     QString cheatExpression, cheatValue;

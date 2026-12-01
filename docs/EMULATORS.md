@@ -56,6 +56,7 @@ wolfce-cli console-ram <pid> write 0x7E0004 99 u16
 | gambatte, sameboy | Game Boy | WRAM, `0xC000` |
 | melonds, desmume | Nintendo DS | main RAM, `0x02000000` |
 | ppsspp | PSP | user RAM, `0x08000000` |
+| dolphin | GameCube | MEM1, `0x80000000`, 24 MiB (also by `0xC0000000` and by its physical address from 0) |
 | play | PlayStation 2 | main RAM, `0x00000000`, 32 MiB (its mirrors at `0x20000000` and `0x80000000` are the same bytes) |
 | mednafen_psx, swanstation, pcsx_rearmed | PlayStation | RAM, `0x80000000` |
 | flycast | GameCube, Wii (Action Replay) | decrypted Action Replay codes with `AR:` in front (Dolphin's `[ActionReplay]` section comes in that way): `04AAAAAA VVVVVVVV` (32-bit), `02AAAAAA NNNNVVVV` and `00AAAAAA NNNNNNVV` (16 and 8 bits, NN+1 values in a row); conditions of types `1`, `2`, `5` and `6` (equal, not equal, below, above) over one line, two lines or every line until `00000000 40000000` |
@@ -357,13 +358,15 @@ no console maker's code). Each one stores the marker `0x5A5A1234` at the start
 of the console's work RAM, counts at +4, and keeps copying +0 to +8. The gate
 requires, per core: the RAM found by Wolf CE, the marker read by console
 address, the counter moving, and a byte written at +0 copied by the console
-program to +8. Twenty-one cores run this way: Snes9x and Mesen-S (SNES; bsnes
-is the case that must be refused), Mupen64Plus-Next and ParaLLEl N64,
+program to +8. Twenty-two cores run this way: Snes9x and Mesen-S (SNES; bsnes
+and bsnes-hd are the cases that must be refused), Mupen64Plus-Next and ParaLLEl N64,
 Genesis Plus GX, PicoDrive and BlastEm (Mega Drive, and the Master System
 on the first two), Nestopia and Mesen (NES), mGBA, Gambatte and SameBoy
 (Game Boy), three Beetle PC Engine cores, melonDS and DeSmuME (DS),
-PPSSPP, Flycast and Play! (PlayStation 2, which starts the test program
-without a BIOS). Cheat codes are applied to the running core where the
+PPSSPP, Flycast, Play! (PlayStation 2, which starts the test program
+without a BIOS) and Dolphin as a core (GameCube, with Gecko codes; like
+melonDS it writes its RAM through a second mapping, so "find what writes"
+must say that it cannot see the writer). Cheat codes are applied to the running core where the
 console has its own format: GameShark on the N64, CodeBreaker on the GBA
 and the Dreamcast, Action Replay on the DS (with its offset codes), CWCheat
 on the PSP, Pro Action Replay on the SNES and the Master System (also by

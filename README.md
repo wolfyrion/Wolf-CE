@@ -28,7 +28,9 @@ cheat-engine-linux, a separate MIT-licensed project by Taceddin Sancak
   address", break and trace, a disassembler and an assembler.
 - **Runs Cheat Engine tables.** `.CT` and `.CETRAINER` files with their
   Lua and Auto Assembler scripts. A check lists what in a table would not
-  work before you run it. Scripts ask before they run.
+  work before you run it. Scripts ask before they run. A public
+  [list of shared tables](docs/SHARED_TABLES.md), new and still small, is
+  searched and downloaded from inside the app.
 - **Reads game engines by name.** Unity (Mono and IL2CPP), Unreal 4 and 5,
   Godot, .NET, Java, Ren'Py, RPG Maker, GameMaker, RE Engine, and C++
   games by the class names in their program.
@@ -57,7 +59,7 @@ only" means exactly that: it may still fail on a game.
 | C++ class names | Skyrim Special Edition running; 12 more games from their files | "Find a value" in a class's objects |
 | Cyberpunk 2077 | classes from its script file; the class records of the running game (the 149 fields of the player's class match) | live objects |
 | RE Engine | Street Fighter 6's type database, from its file | live objects |
-| Emulators | real emulators running small test programs (21 RetroArch cores, Dolphin) or at their start screen (DuckStation, PCSX2 and others) | commercial games |
+| Emulators | real emulators running small test programs (22 RetroArch cores, Dolphin) or at their start screen (DuckStation, PCSX2 and others) | commercial games |
 | One table across game updates | two builds of a test program | a real game update |
 | Updating Wolf CE | the check and the download against GitHub | the package install on a real update |
 
@@ -126,7 +128,7 @@ game reports are welcome; the issue forms ask for what is needed.
 - Engines: [Unity](docs/UNITY.md), [Unreal](docs/UNREAL.md), [Godot](docs/GODOT.md), [Java](docs/JAVA.md), [RPG Maker](docs/RPGMAKER.md), [GameMaker](docs/GAMEMAKER.md), [Ren'Py](docs/RENPY.md), [RE Engine](docs/RE_ENGINE.md)
 - [Console emulators](docs/EMULATORS.md)
 - [Lua scripting](docs/SCRIPTING.md), [compatibility with Cheat Engine's Lua](docs/LUA_COMPAT.md), [examples](examples)
-- [Trainers](docs/TRAINERS.md), the [.wce table format](docs/WCE_FORMAT.md), [mod this game](docs/MODDING.md)
+- [Trainers](docs/TRAINERS.md), the [.wce table format](docs/WCE_FORMAT.md), [shared tables](docs/SHARED_TABLES.md), [mod this game](docs/MODDING.md)
 - [AI agents and the MCP server](docs/MCP.md)
 - [Upgrading from 1.x](docs/UPGRADING.md), [interface language](docs/I18N.md), [benchmarks](BENCHMARK.md)
 - [Changelog](CHANGELOG.md), [roadmap](docs/ROADMAP.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md), [credits](CREDITS.md)

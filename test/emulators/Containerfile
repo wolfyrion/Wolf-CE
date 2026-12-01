@@ -4,6 +4,6 @@
 FROM docker.io/library/archlinux:latest
 RUN pacman -Syu --noconfirm --needed retroarch libretro-snes9x libretro-genesis-plus-gx libretro-mgba libretro-flycast \
     libretro-ppsspp libretro-melonds libretro-mupen64plus-next libretro-bsnes libretro-mame libretro-beetle-psx libretro-nestopia libretro-gambatte libretro-beetle-pce-fast \
-    libretro-desmume libretro-mesen libretro-mesen-s libretro-sameboy libretro-picodrive libretro-blastem libretro-beetle-supergrafx libretro-beetle-pce libretro-parallel-n64 libretro-play \
+    libretro-desmume libretro-mesen libretro-mesen-s libretro-sameboy libretro-picodrive libretro-blastem libretro-beetle-supergrafx libretro-beetle-pce libretro-parallel-n64 libretro-play libretro-dolphin libretro-bsnes-hd \
     snes9x mupen64plus mame dosbox ppsspp mgba-sdl desmume dolphin-emu xorg-server-xvfb python gdb procps-ng which qt6-base capstone elfutils \
     && pacman -Scc --noconfirm

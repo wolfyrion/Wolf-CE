@@ -120,7 +120,12 @@ struct LibretroCoreLayout {
 /// consoles of a core that runs more than one apart: Genesis Plus GX and
 /// PicoDrive with 8 KiB run a Master System or Game Gear game, mGBA with at
 /// most 32 KiB a Game Boy game.
-std::optional<LibretroCoreLayout> libretroCoreLayout(std::string_view moduleName, size_t ramSize = 0);
+/// mGBA from September 2026 on reports 32 KiB for a Game Boy Advance game
+/// too; `videoRamSize` (the core's RETRO_MEMORY_VIDEO_RAM, 0 when not
+/// known) then tells them apart: the Advance has 96 KiB of it.
+std::optional<LibretroCoreLayout> libretroCoreLayout(std::string_view moduleName, size_t ramSize = 0, size_t videoRamSize = 0);
+/// The size of the Game Boy Advance's EWRAM and of its video RAM.
+inline constexpr size_t kGbaEwramSize = 0x40000, kGbaVideoRamSize = 0x18000;
 
 /// The main RAM of a console: where the console sees it, its size, and how
 /// most emulators store it (the swizzle of the libretro cores above).

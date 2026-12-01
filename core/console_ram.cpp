@@ -190,6 +190,9 @@ uint64_t canonicalConsoleAddress(std::string_view console, uint64_t address) {
     // The address an emulator's viewer, or the game's own pointer, may use for
     // the same byte: a cached or uncached mirror of the RAM.
     if (console == "Nintendo 64" || console == "PlayStation") return (address & 0x1FFFFFFF) | 0x80000000;
+    // The GameCube's and the Wii's RAM also answers uncached (0xC0000000) and by
+    // its physical address (from 0).
+    if (console == "GameCube / Wii") return (address & 0x1FFFFFFF) | 0x80000000;
     if (console == "Dreamcast") return address & 0x1FFFFFFF;
     if (console == "PSP") return address & 0x3FFFFFFF;
     // The PlayStation 2's 32 MiB also answer at 0x20000000 (uncached) and
@@ -394,7 +397,7 @@ std::expected<ConsoleRam, std::string> placeConsoleRam(ProcessHandle& proc, std:
     return ram;
 }
 
-std::optional<LibretroCoreLayout> libretroCoreLayout(std::string_view moduleName, size_t ramSize) {
+std::optional<LibretroCoreLayout> libretroCoreLayout(std::string_view moduleName, size_t ramSize, size_t videoRamSize) {
     const auto slash = moduleName.find_last_of('/');
     if (slash != std::string_view::npos) moduleName.remove_prefix(slash + 1);
     const auto end = moduleName.find("_libretro");
@@ -412,6 +415,8 @@ std::optional<LibretroCoreLayout> libretroCoreLayout(std::string_view moduleName
         {"bsnes_mercury_performance", {"SNES", 0x7E0000, 0, false}},
         {"mesen-s", {"SNES", 0x7E0000, 0, false}},
         {"mupen64plus_next", {"Nintendo 64", 0x80000000, 3, true}},
+        // Dolphin as a core: MEM1 as the console keeps it, big-endian bytes.
+        {"dolphin", {"GameCube / Wii", 0x80000000, 0, true}},
         {"parallel_n64", {"Nintendo 64", 0x80000000, 3, true}},
         {"genesis_plus_gx", {"Mega Drive", 0xFF0000, 1, true}},
         {"genesis_plus_gx_wide", {"Mega Drive", 0xFF0000, 1, true}},
@@ -471,7 +476,8 @@ std::optional<LibretroCoreLayout> libretroCoreLayout(std::string_view moduleName
     // A core that runs more than one console says which by the size of its RAM.
     const bool sega = core == "genesis_plus_gx" || core == "genesis_plus_gx_wide" || core == "picodrive";
     if (sega && ramSize == 0x2000) return LibretroCoreLayout{"Master System", 0xC000, 0, false};
-    if (core == "mgba" && ramSize != 0 && ramSize <= 0x8000) return LibretroCoreLayout{"Game Boy", 0xC000, 0, false};
+    if (core == "mgba" && ramSize != 0 && ramSize <= 0x8000 && videoRamSize != kGbaVideoRamSize)
+        return LibretroCoreLayout{"Game Boy", 0xC000, 0, false};
     for (const auto& entry : known)
         if (entry.core == core) return entry.layout;
     return std::nullopt;

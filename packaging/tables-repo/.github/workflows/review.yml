@@ -1,0 +1,63 @@
+# Every pull request: the tables it adds or changes are reviewed by
+# wolfce-cli table-review, which reads them and runs nothing. The job fails
+# when a table is held for a person, and says what was found. It has no
+# secrets and may only read the repository.
+name: review
+on:
+  pull_request:
+    paths: ["tables/**", "approved.txt"]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Wolf CE's command line tool, from its latest release, checked against its checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/wolfce" && cd "$RUNNER_TEMP/wolfce"
+          gh release download -R wolfyrion/Wolf-CE --pattern 'WolfCE-*-x86_64.AppImage' --pattern 'WolfCE-*-x86_64.AppImage.sha256'
+          sha256sum -c WolfCE-*-x86_64.AppImage.sha256
+          chmod +x WolfCE-*-x86_64.AppImage
+          ./WolfCE-*-x86_64.AppImage --appimage-extract >/dev/null
+          echo "$PWD/squashfs-root/usr/bin" >> "$GITHUB_PATH"
+      - name: Only tables, their game.json and approved.txt may change
+        run: |
+          git diff --name-only --diff-filter=d "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/changed.txt"
+          bad=0
+          while IFS= read -r file; do
+            case "$file" in
+              approved.txt) ;;
+              tables/*/game.json|tables/*/*.CT|tables/*/*.ct|tables/*/*.wce) ;;
+              *) echo "::error file=$file::Not a table, a game.json or approved.txt"; bad=1 ;;
+            esac
+          done < "$RUNNER_TEMP/changed.txt"
+          exit $bad
+      - name: Review the tables
+        run: |
+          held=0
+          while IFS= read -r file; do
+            case "$file" in
+              *.CT|*.ct|*.wce)
+                if wolfce-cli table-review "$file" > "$RUNNER_TEMP/review.txt"; then
+                  echo "clean: $file"
+                else
+                  sum=$(sha256sum "$file" | cut -d' ' -f1)
+                  if grep -q "^$sum" approved.txt; then
+                    echo "read and let in by a maintainer: $file"
+                  else
+                    held=1
+                    echo "::warning file=$file::Held for a maintainer to read"
+                    { echo "### Held: \`$file\`"; echo '```'; cat "$RUNNER_TEMP/review.txt"; echo '```'; echo "SHA-256: \`$sum\`"; } >> "$GITHUB_STEP_SUMMARY"
+                  fi
+                fi ;;
+            esac
+          done < "$RUNNER_TEMP/changed.txt"
+          exit $held
+      - name: The list still builds
+        run: wolfce-cli table-catalog . --approved approved.txt > "$RUNNER_TEMP/index.json" || test -s "$RUNNER_TEMP/index.json"

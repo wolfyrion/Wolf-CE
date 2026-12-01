@@ -32,6 +32,11 @@ public:
     /// Imports a RetroArch .cht file's codes as records; the number added.
     int importCheatFile(const QString& path);
     const std::vector<ce::ConsoleRam>& regions() const { return regions_; }
+    /// The emulator keeps the console's values in the console's big-endian
+    /// byte order (Dolphin): a record added from here reads them that way.
+    bool valuesBigEndian() const {
+        return !regions_.empty() && regions_.front().bigEndianConsole && regions_.front().swizzle == 0;
+    }
 
 signals:
     /// The console RAM was found: register `CONSOLE_RAM` at its host base.

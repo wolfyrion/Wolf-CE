@@ -25,6 +25,10 @@ struct GameInfo {
 /// The game a process belongs to, from its environment; nullopt when it is
 /// not a Steam, Proton or Wine process or the environment cannot be read.
 std::optional<GameInfo> detectGame(pid_t pid);
+/// The names a process's program goes by: the file it runs, the first word
+/// of its command line (a Windows game's "Game.exe" under Wine) and the
+/// kernel's short name. Without folders, no doubles, empty when it is gone.
+std::vector<std::string> processProgramNames(pid_t pid);
 /// Whether Wine (or Proton) runs the process: its program is Wine's, or it
 /// maps Wine's ntdll. Steam gives native games its compatibility variables too.
 bool runsUnderWine(pid_t pid);

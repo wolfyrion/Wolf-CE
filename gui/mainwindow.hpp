@@ -224,6 +224,7 @@ public:
     QPointer<QMessageBox> repairOffer_;
     /// A copy of the table to give to others (core/table_share.hpp), after review.
     void onShareTable();
+    void onBrowseSharedTables();
     void onConvertToWce();
     /// The picked cheats as a trainer: a .wce for Wolf CE (core/trainer_export.hpp)
     /// or a program built on the official runner (core/trainer_pack.hpp), signed if asked.

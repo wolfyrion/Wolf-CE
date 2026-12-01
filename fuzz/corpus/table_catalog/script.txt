@@ -1,0 +1,9 @@
+local i = getInternet()
+shellExecute('x')
+load(decode('QUJD'))()
+-- os.execute
+[ENABLE]
+{$lua}
+io.open('x')
+{$asm}
+loadlibrary(x.dll)

@@ -1,0 +1,31 @@
+name: Report a table
+description: A table that does harm, or that does not work.
+labels: ["report"]
+body:
+  - type: input
+    id: table
+    attributes:
+      label: Which table
+      description: Its path in this repository, as the Shared Tables window shows it when you hover over the table.
+      placeholder: tables/hollow-knight/hollow-knight.CT
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong
+      options:
+        - It does something a table should not (files, programs, the network)
+        - It crashes the game or breaks a save
+        - It does not work on the game's current version
+        - It is not the author's to share
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The game's version, how you run it (native, Proton), your Wolf CE version, and what you saw.
+    validations:
+      required: true

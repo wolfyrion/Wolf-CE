@@ -23,6 +23,8 @@
 #include "core/trainer_pack.hpp"
 #include "core/trainer_export.hpp"
 #include "core/table_share.hpp"
+#include "core/table_catalog.hpp"
+#include "platform/linux/game_detect.hpp"
 #include "core/script_safety.hpp"
 #include "platform/overlay_raster.hpp"
 #include <linux/input.h>
@@ -761,6 +763,24 @@ void test_agent_mcp() {
                                "code:\\n  mov rax,[rax]\\n  jmp return\\n\"}", &error);
             printf("  check_script_safety finds skipped game code: %s\n",
                    !error && safety.getBool("safe") == false && safety.get("warnings") && safety.get("warnings")->arrayValue.size() == 1 ? "OK" : "FAILED");
+            // review_table_for_sharing: a clean table, and one whose Lua starts a program.
+            {
+                const std::string sharePath = "/tmp/wolfce_agent_share_" + std::to_string(getpid()) + ".CT";
+                ce::CheatTable plain;
+                ce::CheatEntry hp; hp.id = 1; hp.description = "Health"; hp.addressString = "game+10";
+                plain.entries = {hp};
+                plain.save(sharePath);
+                auto cleanReview = tool(readOnly, "review_table_for_sharing", "{\"path\":\"" + sharePath + "\"}", &error);
+                const bool cleanOk = !error && cleanReview.getBool("clean") == true && cleanReview.getInt("cheats").value_or(0) == 1;
+                plain.luaScript = "shellExecute('x')";
+                plain.save(sharePath);
+                auto heldReview = tool(readOnly, "review_table_for_sharing", "{\"path\":\"" + sharePath + "\"}", &error);
+                std::remove(sharePath.c_str());
+                const auto* found = heldReview.get("findings");
+                printf("  review_table_for_sharing: a clean table, and one held for starting a program: %s\n",
+                       cleanOk && !error && heldReview.getBool("clean") == false && found && found->arrayValue.size() == 1 &&
+                       found->arrayValue[0].getString("kind").value_or("") == "shell" ? "OK" : "FAILED");
+            }
             // check_trainer: a .wce trainer, and a file that is no trainer at all.
             const std::string wcePath = "/tmp/wolfce_agent_trainer_" + std::to_string(getpid()) + ".wce";
             ce::CheatTable tt;
@@ -1966,6 +1986,162 @@ void test_console_cheats() {
 
 // Console RAM as emulator cores store it: by console address, with N64's
 // host-order 32-bit words and the Mega Drive's host-order 16-bit words.
+void test_table_catalog() {
+    printf("\n── Test: shared tables: the review and the catalog ──\n");
+    using namespace ce;
+    auto kinds = [](const std::vector<TableReviewFinding>& found) {
+        std::string out;
+        for (const auto& f : found) out += f.kind + " ";
+        return out;
+    };
+    // What a table's Lua may not do without a person looking at it.
+    const bool shell = kinds(reviewLua("shellExecute('xdg-open', 'x')", "t")) == "shell " &&
+                       kinds(reviewLua("os.execute('rm -rf ~')", "t")) == "shell " &&
+                       kinds(reviewLua("local p = io.popen('id')", "t")) == "shell ";
+    const bool files = kinds(reviewLua("local f = io.open('/etc/passwd')", "t")) == "file " &&
+                       kinds(reviewLua("os.remove(path)", "t")) == "file " &&
+                       kinds(reviewLua("ms.saveToFile('x')", "t")) == "file " &&
+                       kinds(reviewLua("writeBytesLocal(a, 1)", "t")) == "file ";
+    const bool network = kinds(reviewLua("local i = getInternet() local t = i.getURL('https://example.org/x')", "t")) == "network network network " &&
+                         kinds(reviewLua("local http = require('socket.http')", "t")).find("network") != std::string::npos;
+    const bool library = kinds(reviewLua("injectDLL('x.dll')", "t")) == "library " && kinds(reviewLua("local ffi = require 'ffi'", "t")) == "library ";
+    // Hidden code: encoded data run through load, number escapes, bytecode.
+    const std::string blob(400, 'Q');
+    std::string escapes;
+    for (int i = 0; i < 120; ++i) escapes += "\\104";
+    const bool hidden = kinds(reviewLua("load(decode('" + blob + "'))()", "t")) == "obfuscated " &&
+                        kinds(reviewLua("local s = '" + escapes + "'", "t")) == "obfuscated " &&
+                        kinds(reviewLua("decodeFunction('abc')()", "t")) == "obfuscated " &&
+                        kinds(reviewLua("local s = '\\27Lua'", "t")) == "obfuscated ";
+    // Ordinary table code is clean: memory reads and writes, timers, forms,
+    // a link in a text, the same names inside comments or as parts of words.
+    const bool clean = reviewLua("local hp = readInteger('game.exe+1234')\nwriteFloat(a + 8, 100)\n"
+                                 "local t = createTimer(nil) t.Interval = 100 t.OnTimer = function() end\n"
+                                 "-- os.execute('x') is not used here\n--[[ io.open(x) ]]\n"
+                                 "showMessage('see https://example.org for the guide')\n"
+                                 "local pos = {} pos.executed = true local studio = {} studio.opened = 1\n"
+                                 "local reloadfile = 1 local f = load('return 1')", "t").empty();
+    printf("  Lua: shell, files, network, libraries and hidden code found; ordinary code clean: %s\n",
+           shell && files && network && library && hidden && clean ? "OK" : "FAILED");
+    if (!(shell && files && network && library && hidden && clean))
+        printf("    shell %d files %d network %d library %d hidden %d clean %d\n", shell, files, network, library, hidden, clean);
+
+    // Auto Assembler: its {$lua} blocks are Lua; loadlibrary and {$c} are named.
+    const auto aa = reviewAutoAssembler("[ENABLE]\n{$lua}\nos.execute('x')\n{$asm}\nloadlibrary(evil.dll)\n// loadbinary(x) in a comment\n"
+                                        "alloc(newmem,2048)\nnewmem:\n  mov eax,1\n[DISABLE]\ndealloc(newmem)\n", "cheat 'x'");
+    const bool aaOk = kinds(aa) == "shell library " && aa[0].where.find("{$lua}") != std::string::npos &&
+                      reviewAutoAssembler("[ENABLE]\nalloc(newmem,64)\nnewmem:\n  nop\n  jmp return\n[DISABLE]\ndealloc(newmem)\n", "c").empty();
+    printf("  Auto Assembler: {$lua} blocks read as Lua, loadlibrary named, a plain hook clean: %s\n", aaOk ? "OK" : "FAILED");
+
+    // A whole table, and its bytes.
+    CheatTable table;
+    table.gameName = "Test Game";
+    table.author = "someone";
+    table.luaScript = "local x = readInteger(0x1000)";
+    CheatEntry group; group.isGroup = true; group.description = "Player";
+    CheatEntry health; health.description = "Infinite health"; health.autoAsmScript = "[ENABLE]\nnop\n[DISABLE]\nnop\n";
+    CheatEntry bad; bad.description = "Bonus"; bad.luaScript = "shellExecute('curl', 'x')";
+    table.entries = {group, health};
+    const std::string xml = "<?xml version=\"1.0\"?>\n<CheatTable></CheatTable>\n";
+    const TableReview good = reviewSharedTable(table, xml);
+    table.entries.push_back(bad);
+    const TableReview flagged = reviewSharedTable(table, xml);
+    const TableReview binary = reviewTableBytes(std::string("<CheatTable>") + std::string("\0\1\2", 3) + "</CheatTable>");
+    const TableReview embedded = reviewTableBytes("<CheatTable><Files><File Encoding=\"Ascii85\">abc</File></Files></CheatTable>");
+    const TableReview notTable = reviewTableBytes("#!/bin/sh\nrm -rf ~\n");
+    const TableReview scriptsOnly = reviewTableScripts(table);
+    const bool whole = scriptsOnly.findings.size() == 1 && scriptsOnly.cheats == 2 && good.clean() && good.cheats == 1 && good.scripts == 1 && good.luaScripts == 1 && !flagged.clean() &&
+                       flagged.findings.size() == 1 && flagged.findings[0].kind == "shell" && flagged.findings[0].where == "cheat 'Bonus'" &&
+                       !binary.clean() && binary.findings[0].kind == "binary" && !embedded.clean() && !notTable.clean() &&
+                       formatTableReview(good, "t").find("clean") != std::string::npos &&
+                       formatTableReview(flagged, "t").find("[shell] cheat 'Bonus'") != std::string::npos &&
+                       tableReviewJson(flagged).find("\"clean\":false") != std::string::npos;
+    printf("  a table: counts, the cheat a finding is in, bytes that are not text, embedded files: %s\n", whole ? "OK" : "FAILED");
+
+    // The catalog: what is written reads back; what could leave the folder is refused.
+    TableCatalog catalog;
+    CatalogEntry a = catalogEntryFor(table, xml, "tables/test-game/Test Game.CT");
+    a.game = "Test Game"; a.processes = {"testgame.exe", "TestGame.x86_64"}; a.steamAppId = 12345; a.updated = "2026-12-01";
+    CatalogEntry b = a;
+    b.file = "tables/other/other.wce"; b.game = "Other Adventure"; b.title = "Infinite gold"; b.processes = {"other"}; b.updated = "2026-11-01"; b.steamAppId = 0;
+    catalog.entries = {a, b};
+    const auto back = parseTableCatalog(writeTableCatalog(catalog));
+    const bool roundTrip = back && back->entries.size() == 2 && back->entries[0].file == a.file && back->entries[0].sha256 == a.sha256 &&
+                           back->entries[0].size == xml.size() && back->entries[0].cheats == 2 && back->entries[0].steamAppId == 12345 &&
+                           back->entries[0].processes.size() == 2 && a.sha256.size() == 64;
+    auto withFile = [&](const std::string& file) {
+        TableCatalog c;
+        CatalogEntry e = a;
+        e.file = file;
+        c.entries = {e};
+        return parseTableCatalog(writeTableCatalog(c)).has_value();
+    };
+    const bool paths = catalogPathAllowed("tables/hollow-knight/Hollow Knight (1.5).CT") && catalogPathAllowed("tables/x/y.wce") &&
+                       !withFile("tables/../../etc/passwd.CT") && !withFile("/etc/passwd.CT") && !withFile("tables/x/.hidden.CT") &&
+                       !withFile("tables/x/run.sh") && !withFile("other/x.CT") && !withFile("tables/x/y.CT?z") &&
+                       !withFile("tables/x/y%2e%2e.CT") && !withFile("tables//x.CT");
+    const bool refusals = !parseTableCatalog("[]") && !parseTableCatalog("{\"version\":2,\"tables\":[]}") &&
+                          !parseTableCatalog("{\"version\":1}") && parseTableCatalog("{\"version\":1,\"tables\":[]}") &&
+                          !parseTableCatalog("{\"version\":1,\"tables\":[{\"file\":\"tables/x/y.CT\",\"game\":\"G\",\"size\":10,\"sha256\":\"abc\"}]}") &&
+                          !parseTableCatalog(std::string(kTableCatalogMaxBytes + 1, ' '));
+    printf("  the catalog: written and read back, paths outside the tables folder and bad entries refused: %s\n",
+           roundTrip && paths && refusals ? "OK" : "FAILED");
+    if (!(roundTrip && paths && refusals)) printf("    round trip %d paths %d refusals %d\n", roundTrip, paths, refusals);
+
+    // Search: words in the game, the title or the author; the running game first.
+    const auto byWord = searchTableCatalog(*back, "adventure gold");
+    const auto byProcess = searchTableCatalog(*back, "", "/games/TestGame/testgame.exe");
+    const auto proton = searchTableCatalog(*back, "", "other.exe");
+    const auto all = searchTableCatalog(*back, "");
+    const auto first = searchTableCatalog(*back, "e", "testgame");
+    const bool search = byWord.size() == 1 && byWord[0]->game == "Other Adventure" && byProcess.size() == 1 &&
+                        byProcess[0]->game == "Test Game" && proton.size() == 1 && proton[0]->game == "Other Adventure" &&
+                        all.size() == 2 && all[0]->game == "Other Adventure" && first.size() == 2 && first[0]->game == "Test Game" &&
+                        searchTableCatalog(*back, "nothing here").empty();
+    RunningGame steam; steam.steamAppId = 12345;
+    RunningGame titled; titled.title = "other  adventure!";
+    RunningGame byNames; byNames.processes = {"wine64-preloader", "TESTGAME.EXE"};
+    RunningGame stranger; stranger.processes = {"bash"}; stranger.title = "ot";
+    const bool running = searchTableCatalog(*back, "", steam).size() == 1 && searchTableCatalog(*back, "", steam)[0]->game == "Test Game" &&
+                         searchTableCatalog(*back, "", titled).size() == 1 && searchTableCatalog(*back, "", titled)[0]->game == "Other Adventure" &&
+                         searchTableCatalog(*back, "", byNames).size() == 1 && searchTableCatalog(*back, "", stranger).empty() &&
+                         searchTableCatalog(*back, "", RunningGame{}).size() == 2;
+    const auto own = ce::os::processProgramNames(getpid());
+    const bool ownNames = !own.empty() && std::find(own.begin(), own.end(), "cecore_test") != own.end() &&
+                          ce::os::processProgramNames(0x3fffff).empty();
+    printf("  search: by words, by the running game's process, Steam app ID or title, that game first: %s\n",
+           search && running && ownNames ? "OK" : "FAILED");
+
+    // Addresses: only this repository's raw files; a download is checked against its entry.
+    const CatalogSource source;
+    const std::string url = catalogFileUrl(source, a);
+    CatalogSource odd; odd.repository = "evil/../x";
+    CatalogSource branch; branch.branch = "main/../../other";
+    const bool urls = catalogIndexUrl(source) == "https://raw.githubusercontent.com/wolfyrion/Wolf-CE-tables/main/index.json" &&
+                      url == "https://raw.githubusercontent.com/wolfyrion/Wolf-CE-tables/main/tables/test-game/Test%20Game.CT" &&
+                      catalogUrlAllowed(source, url) && catalogUrlAllowed(source, catalogIndexUrl(source)) &&
+                      !catalogUrlAllowed(source, "http://raw.githubusercontent.com/wolfyrion/Wolf-CE-tables/main/index.json") &&
+                      !catalogUrlAllowed(source, "https://raw.githubusercontent.com/someone/else/main/tables/x/y.CT") &&
+                      !catalogUrlAllowed(source, "https://raw.githubusercontent.com/wolfyrion/Wolf-CE-tables/main/tables/../../../x/y.CT") &&
+                      !catalogUrlAllowed(source, "https://raw.githubusercontent.com.evil.example/wolfyrion/Wolf-CE-tables/main/index.json") &&
+                      !catalogUrlAllowed(source, "https://raw.githubusercontent.com/wolfyrion/Wolf-CE-tables/main/README.md") &&
+                      !catalogUrlAllowed(source, "https://raw.githubusercontent.com/wolfyrion/Wolf-CE-tables/main/tables/%2e%2E/%2e%2e/x.CT") &&
+                      !catalogUrlAllowed(source, "https://raw.githubusercontent.com/wolfyrion/Wolf-CE-tables/main/tables/x%2Fy.CT") &&
+                      catalogIndexUrl(odd).empty() && catalogIndexUrl(branch).empty() && catalogFileUrl(odd, a).empty() &&
+                      catalogRepositoryAllowed("wolfyrion/Wolf-CE-tables") && !catalogRepositoryAllowed("a/b/c") && !catalogRepositoryAllowed("a b/c");
+    std::string changed = xml;
+    changed[5] = 'X';
+    CatalogEntry binaryEntry = catalogEntryFor(table, std::string("<a>\0</a>", 8), "tables/x/y.CT");
+    const bool download = checkDownloadedTable(a, xml).has_value() && !checkDownloadedTable(a, changed) && !checkDownloadedTable(a, xml + " ") &&
+                          !checkDownloadedTable(binaryEntry, std::string("<a>\0</a>", 8)) &&
+                          catalogDownloadName(a) == "Test Game.CT";
+    CatalogEntry hand; hand.file = "../../.bashrc";
+    const bool names = catalogDownloadName(hand) == "bashrc" || catalogDownloadName(hand).find('/') == std::string::npos;
+    printf("  addresses: this repository's raw files only; a download must match its size and SHA-256 and be text: %s\n",
+           urls && download && names ? "OK" : "FAILED");
+    if (!(urls && download && names)) printf("    urls %d download %d names %d (%s)\n", urls, download, names, url.c_str());
+}
+
 void test_console_ram_layout() {
     printf("\n── Test: console RAM layouts (libretro cores) ──\n");
     bool ok = true;
@@ -2023,6 +2199,25 @@ void test_console_ram_layout() {
         const auto ps2 = ce::libretroCoreLayout("/usr/lib/libretro/play_libretro.so");
         check(ps2 && ps2->console == "PlayStation 2" && ps2->consoleBase == 0 && ce::canonicalConsoleAddress("PlayStation 2", 0x20200000) == 0x00200000 &&
               ce::canonicalConsoleAddress("PlayStation 2", 0x80200000) == 0x00200000, "the Play! core is the PlayStation 2, its RAM from 0, mirrors folded");
+    }
+    {
+        // mGBA: 256 KiB is an Advance game; 32 KiB a Game Boy game, or with
+        // the Advance's 96 KiB of video RAM (newer cores) an Advance game.
+        const auto big = ce::libretroCoreLayout("mgba_libretro.so", 0x40000);
+        const auto gb = ce::libretroCoreLayout("mgba_libretro.so", 0x8000, 0x4000);
+        const auto old = ce::libretroCoreLayout("mgba_libretro.so", 0x8000);
+        const auto newer = ce::libretroCoreLayout("mgba_libretro.so", 0x8000, ce::kGbaVideoRamSize);
+        check(big && big->console == "Game Boy Advance" && gb && gb->console == "Game Boy" && old && old->console == "Game Boy" &&
+              newer && newer->console == "Game Boy Advance" && newer->consoleBase == 0x02000000,
+              "mGBA: an Advance game by its video RAM when the core names 32 KiB");
+    }
+    {
+        const auto gc = ce::libretroCoreLayout("dolphin_libretro.so");
+        check(gc && gc->console == "GameCube / Wii" && gc->consoleBase == 0x80000000 && gc->bigEndianConsole && gc->swizzle == 0 &&
+              ce::canonicalConsoleAddress("GameCube / Wii", 0xC0100000) == 0x80100000 &&
+              ce::canonicalConsoleAddress("GameCube / Wii", 0x00100000) == 0x80100000 &&
+              ce::canonicalConsoleAddress("GameCube / Wii", 0x90000010) == 0x90000010,
+              "the Dolphin core is the GameCube, big-endian from 0x80000000, mirrors folded");
     }
     {
         // Play!'s JIT code is writable and executable but not readable

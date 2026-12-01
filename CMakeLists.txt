@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cecore VERSION 2.2.5 LANGUAGES C CXX)
+project(cecore VERSION 2.2.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -287,6 +287,7 @@ add_library(cecore SHARED
     core/pointer_table_repair.cpp
     core/value_finder.cpp
     core/table_share.cpp
+    core/table_catalog.cpp
     core/trainer_export.cpp
     core/signing.cpp
     core/trainer_pack.cpp
@@ -743,6 +744,7 @@ if(Qt6_FOUND)
         gui/agent_panel.cpp
         gui/secret_store.cpp
         gui/app_updater.cpp
+        gui/table_browser.cpp
         gui/valuegraph.cpp
         gui/toggle_delegate.cpp
         gui/wolf_shell.cpp
@@ -824,7 +826,7 @@ if(Qt6_FOUND)
         target_include_directories(gui_agent_smoke PRIVATE ${CMAKE_SOURCE_DIR})
         target_link_libraries(gui_agent_smoke PRIVATE cecore Qt6::Widgets Qt6::Network Qt6::DBus)
         # The updater with a scripted GitHub: check, offer, download, checksum, install.
-        qt_add_executable(gui_update_smoke test/gui_update_smoke.cpp gui/app_updater.cpp gui/secret_store.cpp gui/theme.cpp)
+        qt_add_executable(gui_update_smoke test/gui_update_smoke.cpp gui/app_updater.cpp gui/secret_store.cpp gui/theme.cpp gui/table_browser.cpp gui/app_paths.cpp)
         target_include_directories(gui_update_smoke PRIVATE ${CMAKE_SOURCE_DIR})
         target_link_libraries(gui_update_smoke PRIVATE cecore Qt6::Widgets Qt6::Network Qt6::DBus)
         qt_add_executable(secret_store_test test/secret_store_test.cpp gui/secret_store.cpp)
@@ -1429,7 +1431,7 @@ include(CPack)
 if(CECORE_FUZZ)
     target_compile_options(cecore PRIVATE ${CECORE_FUZZ_FLAGS})
     target_link_options(cecore PRIVATE -fsanitize=address,undefined)
-    set(CECORE_FUZZERS json cheat_table wce trainer elf_symbols dwarf cetrainer expression table_file unreal rtti redscripts red4_types app_update il2cpp_instances godot python luajit rpgmaker_save gamemaker_data gamemaker_values re_engine v8_values java_histogram mono_dump dac_reply il2cpp_metadata il2cpp_binary pe console_cheats appearance game_profile rom_patch console_query gdb_remote ceserver_thread)
+    set(CECORE_FUZZERS table_catalog json cheat_table wce trainer elf_symbols dwarf cetrainer expression table_file unreal rtti redscripts red4_types app_update il2cpp_instances godot python luajit rpgmaker_save gamemaker_data gamemaker_values re_engine v8_values java_histogram mono_dump dac_reply il2cpp_metadata il2cpp_binary pe console_cheats appearance game_profile rom_patch console_query gdb_remote ceserver_thread)
     add_custom_target(fuzzers)
     foreach(name IN LISTS CECORE_FUZZERS)
         add_executable(fuzz_${name} fuzz/fuzz_${name}.cpp)

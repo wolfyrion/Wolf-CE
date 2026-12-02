@@ -7083,8 +7083,11 @@ void test_process_watcher() {
     // argv[0]. A copy of sleep under a long name stands in for the game.
     const auto program = std::filesystem::temp_directory_path() / "ce_a_rather_long_game_name";
     std::error_code ec;
-    std::filesystem::copy_file("/bin/sleep", program, std::filesystem::copy_options::overwrite_existing, ec);
-    if (!ec) {
+    // A copy of busybox (Alpine's sleep) runs no applet under another name.
+    const bool busybox = std::filesystem::canonical("/bin/sleep", ec).filename() == "busybox";
+    if (busybox) printf("  matches a program name longer than 15 characters: SKIPPED (sleep is busybox here)\n");
+    if (!busybox) std::filesystem::copy_file("/bin/sleep", program, std::filesystem::copy_options::overwrite_existing, ec);
+    if (!busybox && !ec) {
         ce::os::ProcessWatcher longWatcher;
         std::atomic<pid_t> found{0};
         longWatcher.start("ce_a_rather_long_game_name", [&](pid_t pid, const std::string&) {

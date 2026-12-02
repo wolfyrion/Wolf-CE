@@ -159,7 +159,8 @@ int main(int argc, char* argv[]) {
         targetPid = fork();
         if (targetPid == 0) {
             // Child — just sleep
-            execl("/usr/bin/sleep", "sleep", "9999", nullptr);
+            // By PATH: Alpine has it at /bin/sleep (busybox), not /usr/bin/sleep.
+            execlp("sleep", "sleep", "9999", nullptr);
             _exit(1);
         }
         printf("Spawned test process: sleep 9999 (PID %d)\n", targetPid);

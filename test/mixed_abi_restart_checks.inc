@@ -137,7 +137,7 @@ static void mixedAbiRestartBackend(const char* path,bool groupOnly=false,unsigne
         boundaryContextExact(fixture.pid,parked,*extended,*scratch,savedScratch,true,variant,"MIXED_ABI_BEFORE");
         extended=captureNativeExtendedContext(fixture.pid);
         require(editedBank &&
-            ptrace(static_cast<enum __ptrace_request>(0x420e),fixture.pid,reinterpret_cast<void*>(sizeof(before)),&before)>=static_cast<long>(sizeof(before)) &&
+            ptrace(static_cast<ce_ptrace_request>(0x420e),fixture.pid,reinterpret_cast<void*>(sizeof(before)),&before)>=static_cast<long>(sizeof(before)) &&
             before.architecture==(compat ? 0x40000003u : 0xc000003eu) && (!mixed || parked.cs==0x33) && extended,
             "actual kernel entry ABI is independent of CS and the zero-extended stopped EAX edit");
         if (!extended) return;
@@ -455,7 +455,7 @@ static void mixedAbiRestartBackend(const char* path,bool groupOnly=false,unsigne
             restored=protectedPage && freed && boundaryPermissions(fixture.pid,allocation).empty();
         }
         require(restored && ptrace(PTRACE_GETREGS,fixture.pid,nullptr,&observed)==0 && !std::memcmp(&parked,&observed,sizeof(parked)) &&
-            ptrace(static_cast<enum __ptrace_request>(0x420e),fixture.pid,reinterpret_cast<void*>(sizeof(observedInfo)),&observedInfo)>=static_cast<long>(sizeof(observedInfo)) &&
+            ptrace(static_cast<ce_ptrace_request>(0x420e),fixture.pid,reinterpret_cast<void*>(sizeof(observedInfo)),&observedInfo)>=static_cast<long>(sizeof(observedInfo)) &&
             observedInfo.architecture==before.architecture,
             "normal completion and retry restore the full visible bank and actual kernel syscall-entry ABI");
         uint64_t actualMask=0;std::array<uint8_t,3> actualCode{};

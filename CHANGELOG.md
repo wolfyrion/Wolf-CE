@@ -3,6 +3,22 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.10: Alpine, and a Lua lock fix (2026-12-02)
+
+- Closing a Lua state (a table's Lua engine, a sandboxed condition) left
+  its lock held in the freed memory. glibc does not notice; on musl the
+  next lock of the same thread wrote into that memory and crashed. The
+  lock is now released and destroyed before the state is freed.
+- Builds and runs its tests on Alpine Linux (musl): 1104 of 1108 checks
+  pass; the speedhack does not work in a musl program yet, and one
+  pointer-scan check of the test suite fails there. `docs/INSTALL.md` lists Alpine's packages.
+- `tools/check-distros.sh` builds from source and runs the tests in
+  fresh Fedora, Debian, Ubuntu and Alpine containers.
+- The update script for packages checks its copy with any `sha256sum`,
+  busybox's too.
+- Checked on game files: Legend of Grimrock (171 classes) and
+  Undertale's runner (105) with the class reader of 2.2.9.
+
 ## v2.2.9: C++ classes in more program files, KDE and Hyprland checks (2026-12-02)
 
 - C++ classes from a program's file (`wolfce-cli pe-classes <file>`,

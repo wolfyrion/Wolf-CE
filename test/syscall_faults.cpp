@@ -1,5 +1,6 @@
 // Link-time interposition is confined to the integration test executable.
 // All non-failing requests reach the real kernel; no product fault controls.
+#include "platform/linux/ptrace_request.hpp"
 #include "test/syscall_faults.hpp"
 #include "platform/linux/register_image.hpp"
 #include <cstdarg>
@@ -132,7 +133,7 @@ bool restartGroupStopMatches(const void* registers,size_t size,uint64_t mask) {
 #endif
 }
 }
-extern "C" long __real_ptrace(enum __ptrace_request, ...);
+extern "C" long __real_ptrace(ce_ptrace_request, ...);
 extern "C" pid_t __real_waitpid(pid_t,int*,int);
 extern "C" pid_t __wrap_waitpid(pid_t pid,int* status,int options) {
     using namespace syscall_test;
@@ -259,7 +260,7 @@ extern "C" pid_t __wrap_waitpid(pid_t pid,int* status,int options) {
     if (!hardwareRaceSeen) std::printf("HARDWARE_TEARDOWN_RACE_MISSING tid=%d result=%d status=%x errno=%d\n",pid,result,*status,errno);
     return result;
 }
-extern "C" long __wrap_ptrace(enum __ptrace_request request, ...) {
+extern "C" long __wrap_ptrace(ce_ptrace_request request, ...) {
     using namespace syscall_test;
     va_list args;
     va_start(args,request);

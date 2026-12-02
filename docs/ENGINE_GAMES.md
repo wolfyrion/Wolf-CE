@@ -95,6 +95,9 @@ Read from the files on 2026-11-29 (no game was started):
 | Horizon Zero Dawn | Decima | 7,928 | `Player : NetReplicatedObject, RTTIObject, WeakPtrTarget`. Running under Proton (2026-11-30, 2.2.3): `Player` first of the likely classes; the live object belongs to `PlayerGame : Player` (one object, none under `Player` itself), two `PlayerGameState`, and one `PlayerProfile` that the program points to at `HorizonZeroDawn.exe+7152580` |
 | NieR:Automata | PlatinumGames | 2,769 | `UIPlayerHpGauge` and 18 more |
 | Portal | Source, native Linux (32-bit) | `portal/bin/server.so` 1,753, `client.so` 1,166, `bin/engine.so` 530 | `CBasePlayer`, `C_Portal_Player : C_BaseHLPlayer, C_BasePlayer` (from the files, 2026-11-30) |
+| Legend of Grimrock | its own, native Linux (32-bit, built without PIE) | 171 | `engine::CharacterController` first of the likely classes (from the file, 2026-12-02; 2.2.8 found none: a program built without PIE was not read until 2.2.9) |
+| Undertale | GameMaker runner, native Linux (32-bit, built without PIE) | 105 (the runner's own C++) | the runner's classes only; the game's values are GameMaker variables (`engine_find_value`). From the file, 2026-12-02; 2.2.8 found none |
+| Dota 2 | Source 2, native Linux | `game/dota/bin/linuxsteamrt64/libserver.so` 16,370, the `dota2` program 14 | from the files, 2026-12-02 (an online game: not read while running) |
 
 Open: each of the others on the running game (offline): the live objects of the player's class and a value in
 one. Cyberpunk 2077: where its script fields sit in memory (its own type

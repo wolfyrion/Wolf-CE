@@ -1,3 +1,4 @@
+#include "platform/linux/ptrace_request.hpp"
 #include "platform/linux/target_syscall.hpp"
 #include "platform/linux/syscall_service.hpp"
 #include "platform/linux/memory_image.hpp"
@@ -2382,7 +2383,7 @@ static void legacyDispatchSyscalls(const char* path) {
             waitpid(fixture.pid,&status,__WALL)==fixture.pid && WIFSTOPPED(status);
         std::array<uint64_t,4> config{};
         errno=0;
-        long queried=stopped ? ptrace(static_cast<enum __ptrace_request>(0x4211),fixture.pid,
+        long queried=stopped ? ptrace(static_cast<ce_ptrace_request>(0x4211),fixture.pid,
             reinterpret_cast<void*>(sizeof(config)),config.data()) : 0;
         int queryError=errno;
         bool detached=seized && ptrace(PTRACE_DETACH,fixture.pid,nullptr,nullptr)==0;
@@ -2466,7 +2467,7 @@ static void dispatchSyscalls(const char* path) {
             bool seized=ptrace(PTRACE_SEIZE,pid,nullptr,nullptr)==0;
             bool stopped=seized && ptrace(PTRACE_INTERRUPT,pid,nullptr,nullptr)==0 &&
                 waitpid(pid,&status,__WALL)==pid && WIFSTOPPED(status);
-            bool read=stopped && ptrace(static_cast<enum __ptrace_request>(0x4211),pid,
+            bool read=stopped && ptrace(static_cast<ce_ptrace_request>(0x4211),pid,
                 reinterpret_cast<void*>(sizeof(config)),&config)==0;
             bool detached=seized && ptrace(PTRACE_DETACH,pid,nullptr,nullptr)==0;
             return read && detached;

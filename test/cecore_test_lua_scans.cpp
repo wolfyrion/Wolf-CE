@@ -2521,7 +2521,10 @@ void test_process_enumeration() {
     // (found with Vampire Survivors under Proton, listed six times).
     char dir[] = "/tmp/wolfce-list-XXXXXX";
     bool helperOk = false, gameOk = false;
-    if (mkdtemp(dir)) {
+    // A copy of busybox (Alpine's sleep) runs no applet under another name.
+    std::error_code bbError;
+    const bool busybox = std::filesystem::canonical("/bin/sleep", bbError).filename() == "busybox";
+    if (!busybox && mkdtemp(dir)) {
         const std::string helper = std::string(dir) + "/reaper", wine = std::string(dir) + "/wine64-preloader";
         std::error_code ec;
         std::filesystem::copy_file("/bin/sleep", helper, ec);
@@ -2546,7 +2549,7 @@ void test_process_enumeration() {
         std::filesystem::remove_all(dir, ec);
     }
     printf("  a Steam launch helper keeps its name and the Wine game is named by its .exe: %s\n",
-           (helperOk && gameOk) ? "OK" : "FAILED");
+           busybox ? "SKIPPED (sleep is busybox here)" : (helperOk && gameOk) ? "OK" : "FAILED");
 }
 
 void test_process_memory(pid_t pid) {

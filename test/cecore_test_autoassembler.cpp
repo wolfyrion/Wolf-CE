@@ -391,7 +391,8 @@ void test_autoassembler_module_operands(pid_t pid) {
     uintptr_t libc = 0;
     std::string libcName;
     for (const auto& m : proc.modules())
-        if (m.name.rfind("libc.so", 0) == 0 || m.name.rfind("libc-", 0) == 0) { libc = m.base; libcName = m.name; break; }
+        if (m.name.rfind("libc.so", 0) == 0 || m.name.rfind("libc-", 0) == 0 ||
+            m.name.rfind("ld-musl-", 0) == 0) { libc = m.base; libcName = m.name; break; }   // musl's libc is its loader
     if (!libc) { printf("  module names in operands: FAILED (no libc)\n"); return; }
     AutoAssembler aa;
     char script[512];
@@ -1991,15 +1992,24 @@ void test_autoassembler_struct_definitions(pid_t pid) {
         printf("    error: %s\n", result.error.c_str());
 }
 
+// The name of the test target's program module: "sleep", or "busybox"
+// where sleep is a link to it (Alpine).
+static std::string targetProgramName(pid_t pid) {
+    std::error_code error;
+    const auto exe = std::filesystem::read_symlink("/proc/" + std::to_string(pid) + "/exe", error);
+    return error ? std::string("sleep") : exe.filename().string();
+}
+
 void test_autoassembler_aobscanmodule(pid_t pid) {
     printf("\n── Test: AutoAssembler aobscanmodule ──\n");
 
     LinuxProcessHandle proc(pid);
     AutoAssembler aa;
 
+    const std::string program = targetProgramName(pid);
     auto result = aa.execute(proc,
         "[ENABLE]\n"
-        "aobscanmodule(sleep_elf, sleep, 7F 45 4C 46)\n"
+        "aobscanmodule(sleep_elf, " + program + ", 7F 45 4C 46)\n"
         "registersymbol(sleep_elf)\n");
 
     bool ok = result.success && aa.resolveSymbol("sleep_elf") != 0;
@@ -2009,7 +2019,7 @@ void test_autoassembler_aobscanmodule(pid_t pid) {
     uintptr_t fixed = aa.resolveSymbol("sleep_elf");
     auto rw = aa.execute(proc,
         "[ENABLE]\n"
-        "aobscanmodule(sleep_wild, sleep, 7F ?? 4C 46)\n"
+        "aobscanmodule(sleep_wild, " + program + ", 7F ?? 4C 46)\n"
         "registersymbol(sleep_wild)\n");
     uintptr_t wild = aa.resolveSymbol("sleep_wild");
     bool wildOk = rw.success && wild != 0 && wild == fixed;
@@ -2035,8 +2045,9 @@ void test_autoassembler_aobscanregion(pid_t pid) {
 
     LinuxProcessHandle proc(pid);
     auto modules = proc.modules();
-    auto sleepModule = std::find_if(modules.begin(), modules.end(), [](const ModuleInfo& module) {
-        return module.name == "sleep";
+    const std::string program = targetProgramName(pid);
+    auto sleepModule = std::find_if(modules.begin(), modules.end(), [&](const ModuleInfo& module) {
+        return module.name == program;
     });
     if (sleepModule == modules.end()) {
         printf("  aobscanregion: FAILED\n");

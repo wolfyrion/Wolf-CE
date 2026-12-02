@@ -349,12 +349,13 @@ bool fileSha256Matches(const std::string& path, const std::array<uint8_t, 32>& e
 std::string packageInstallScript(const std::string& install) {
     // Root copies the file into a folder only root can write (mktemp -d: 0700,
     // owned by root), checks that copy and installs it. The values arrive as
-    // positional arguments, never inside the script text.
+    // positional arguments, never inside the script text. sha256sum's output
+    // goes nowhere instead of --status, which busybox's sha256sum lacks.
     return "set -eu\n"
            "dir=$(mktemp -d)\n"
            "trap 'rm -rf \"$dir\"' EXIT\n"
            "cp -- \"$1\" \"$dir/$3\"\n"
-           "printf '%s  %s\\n' \"$2\" \"$dir/$3\" | sha256sum -c --status || { echo 'the file changed after Wolf CE checked it: not installed' >&2; exit 3; }\n" +
+           "printf '%s  %s\\n' \"$2\" \"$dir/$3\" | sha256sum -c >/dev/null 2>&1 || { echo 'the file changed after Wolf CE checked it: not installed' >&2; exit 3; }\n" +
            install + " \"$dir/$3\"\n";
 }
 

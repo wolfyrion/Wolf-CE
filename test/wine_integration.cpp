@@ -1,3 +1,4 @@
+#include "platform/linux/ptrace_request.hpp"
 #include "platform/linux/linux_process.hpp"
 #include "platform/linux/ptrace_wrapper.hpp"
 #include "platform/linux/target_syscall.hpp"
@@ -418,7 +419,7 @@ static void exercise(const char* wine, const char* path, unsigned width, bool re
         waitpid(pid,&status,__WALL)==pid && WIFSTOPPED(status);
     auto context=debugger.getContext(pid);
     struct { uint64_t mode,selector,offset,length; } dispatch{};
-    auto dispatchRead=ptrace(static_cast<enum __ptrace_request>(0x4211),pid,reinterpret_cast<void*>(sizeof(dispatch)),&dispatch);
+    auto dispatchRead=ptrace(static_cast<ce_ptrace_request>(0x4211),pid,reinterpret_cast<void*>(sizeof(dispatch)),&dispatch);
     printf("Wine busy dispatch query=%ld mode=%llu selector=%llx range=%llx/%llx\n",dispatchRead,
         static_cast<unsigned long long>(dispatch.mode),static_cast<unsigned long long>(dispatch.selector),
         static_cast<unsigned long long>(dispatch.offset),static_cast<unsigned long long>(dispatch.length));

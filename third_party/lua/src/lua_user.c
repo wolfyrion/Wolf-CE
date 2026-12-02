@@ -27,12 +27,23 @@
 	  }
   }
 
-  void LuaLockFinal(lua_State * L) /* Not called by Lua. */
+  /* Wolf CE: called by close_state before the state's memory is freed.
+     lua_close holds the lock when it frees the state, and a lock left held
+     in freed memory is not harmless everywhere: musl links a held recursive
+     mutex into the owning thread's list of held mutexes, so the next mutex
+     operation of that thread wrote into the freed state (a crash on
+     Alpine). Release every level this thread holds, then destroy it. */
+  void LuaLockFinal(lua_State * L)
   {
+	  if (!L->l_G->lock_init)
+		  return;
 #ifdef WIN32 
 	  DeleteCriticalSection((CRITICAL_SECTION*)(&L->l_G->lock));
+#else
+	  while (pthread_mutex_unlock(&L->l_G->lock) == 0) ;
+	  pthread_mutex_destroy(&L->l_G->lock);
 #endif
-
+	  L->l_G->lock_init = 0;
   }
 
   void LuaLock(lua_State * L)

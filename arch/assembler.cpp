@@ -9,6 +9,7 @@
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <mutex>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <string_view>
 #include <cstring>
@@ -347,7 +348,9 @@ struct AsmWorker {
             // parent-death signal, which would follow the thread that forked.
             int own = pair[1];
             if (own != 3) { ::dup2(own, 3); own = 3; }
-            ::close_range(4, ~0U, 0);
+            // The system call itself: musl has no close_range() wrapper.
+            if (::syscall(SYS_close_range, 4u, ~0U, 0u) != 0)
+                for (int other = 4; other < 1024; ++other) ::close(other);
             for (int sig : {SIGINT, SIGTERM, SIGHUP, SIGPIPE}) ::signal(sig, SIG_DFL);
             workerMain(own);
         }

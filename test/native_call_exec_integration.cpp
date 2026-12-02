@@ -1,3 +1,4 @@
+#include "platform/linux/ptrace_request.hpp"
 #include "platform/linux/call_service.hpp"
 #include "platform/linux/linux_process.hpp"
 #include <cerrno>
@@ -471,8 +472,8 @@ extern "C" pid_t __wrap_waitpid(pid_t pid,int* status,int options) {
     }
     return result;
 }
-extern "C" long __real_ptrace(enum __ptrace_request,...);
-extern "C" long __wrap_ptrace(enum __ptrace_request request,...) {
+extern "C" long __real_ptrace(ce_ptrace_request,...);
+extern "C" long __wrap_ptrace(ce_ptrace_request request,...) {
     va_list args;va_start(args,request);
     pid_t tid=va_arg(args,pid_t);void* address=va_arg(args,void*);void* data=va_arg(args,void*);va_end(args);
     const bool gpWrite=(request==PTRACE_SETREGSET && reinterpret_cast<uintptr_t>(address)==NT_PRSTATUS)

@@ -2,6 +2,7 @@
 #if defined(__arm__) && !defined(_FILE_OFFSET_BITS)
 #define _FILE_OFFSET_BITS 64
 #endif
+#include "platform/linux/ptrace_request.hpp"
 #include "core/target_capabilities.hpp"
 #include "platform/linux/target_syscall.hpp"
 #include "platform/linux/memory_image.hpp"
@@ -355,7 +356,7 @@ struct X86SyscallInfo {
 };
 Result<X86SyscallInfo> x86SyscallInfo(pid_t tid) {
     X86SyscallInfo info;
-    const auto size=ptrace(static_cast<enum __ptrace_request>(0x420e),tid,
+    const auto size=ptrace(static_cast<ce_ptrace_request>(0x420e),tid,
         reinterpret_cast<void*>(sizeof(info)),&info);
     if (size<0) return std::unexpected(currentError());
     if (size<static_cast<long>(sizeof(info)) ||
@@ -436,7 +437,7 @@ Result<void> checkRseqSection(pid_t tid,uintptr_t at) {
         uint64_t area=0;
         uint32_t size=0,signature=0,flags=0,pad=0;
     } configuration;
-    if (ptrace(static_cast<enum __ptrace_request>(0x420f),tid,reinterpret_cast<void*>(sizeof(configuration)),&configuration)<0 ||
+    if (ptrace(static_cast<ce_ptrace_request>(0x420f),tid,reinterpret_cast<void*>(sizeof(configuration)),&configuration)<0 ||
         !configuration.area) return {};
     uint64_t descriptor=0;
     if (!peekTarget(tid,configuration.area+8,&descriptor,sizeof(descriptor)) || !descriptor) return {};
@@ -460,7 +461,7 @@ std::expected<uintptr_t,std::error_code> existingSyscallInstruction(
     // wraparound complement used for inclusive dispatch. Never alter either
     // the dispatch configuration or the target's selector byte.
     struct { uint64_t mode=0,selector=0,offset=0,length=0; } dispatch;
-    auto dispatchRead=ptrace(static_cast<enum __ptrace_request>(0x4211),tid,
+    auto dispatchRead=ptrace(static_cast<ce_ptrace_request>(0x4211),tid,
         reinterpret_cast<void*>(sizeof(dispatch)),&dispatch);
     if (dispatchRead<0 && errno!=EIO && errno!=EINVAL && errno!=ENOSYS)
         return std::unexpected(currentError());
@@ -941,7 +942,7 @@ Result<void> TargetSyscallRecovery::State::progressRestartAbi(pid_t notified,int
         // SYSEMU enters the original kernel ABI without executing the syscall
         // or replacing its hidden restart_block with a fresh timer/read.
         saved.entryResumeFailed=true;
-        if (ptrace(static_cast<enum __ptrace_request>(31),tid,nullptr,nullptr)<0) return std::unexpected(currentError());
+        if (ptrace(static_cast<ce_ptrace_request>(31),tid,nullptr,nullptr)<0) return std::unexpected(currentError());
         saved.entryResumeFailed=false;
     }
     if (saved.phase==RestartAbi::Entering) {
@@ -958,7 +959,7 @@ Result<void> TargetSyscallRecovery::State::progressRestartAbi(pid_t notified,int
                 info.si_pid==saved.preparedStopInfo->si_pid && info.si_uid==saved.preparedStopInfo->si_uid &&
                 info.si_addr==saved.preparedStopInfo->si_addr) {
                 stopped=false;
-                if (ptrace(static_cast<enum __ptrace_request>(31),tid,nullptr,nullptr)<0) return std::unexpected(currentError());
+                if (ptrace(static_cast<ce_ptrace_request>(31),tid,nullptr,nullptr)<0) return std::unexpected(currentError());
                 saved.entryResumeFailed=false;
             }
         }

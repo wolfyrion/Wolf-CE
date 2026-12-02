@@ -1,3 +1,4 @@
+#include "platform/linux/ptrace_request.hpp"
 #include "core/target_capabilities.hpp"
 #include "arch/target_arch.hpp"
 #include "debug/tracer.hpp"
@@ -129,7 +130,7 @@ struct Tracer::LocalTrace {
             usleep(1000);
         }
     }
-    bool resume(pid_t tid, enum __ptrace_request request) {
+    bool resume(pid_t tid, ce_ptrace_request request) {
         auto& state = threads.at(tid);
         if (ptrace(request, tid, nullptr,
                    reinterpret_cast<void*>(static_cast<intptr_t>(state.signal))) < 0) {
@@ -250,7 +251,7 @@ std::vector<TraceEntry> Tracer::trace(ProcessHandle& proc, Debugger& dbg, const 
     auto& threads = run.threads;
     auto consume = [&](pid_t tid, int status) { return run.consume(tid, status); };
     auto waitThread = [&](pid_t tid, int& status, bool cancellable = true) { return run.waitThread(tid, status, cancellable); };
-    auto resume = [&](pid_t tid, enum __ptrace_request request) { return run.resume(tid, request); };
+    auto resume = [&](pid_t tid, ce_ptrace_request request) { return run.resume(tid, request); };
     auto restoreDebug = [&](pid_t tid) { return run.restoreDebug(tid); };
     auto arm = [&](pid_t tid, uintptr_t address) { return run.arm(tid, address); };
     auto addClone = [&](pid_t parent) { return run.addClone(parent); };

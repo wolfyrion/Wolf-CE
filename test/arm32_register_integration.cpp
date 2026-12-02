@@ -1,3 +1,4 @@
+#include "platform/linux/ptrace_request.hpp"
 #include "platform/linux/target_debug.hpp"
 #include "core/cpu_registers.hpp"
 #include "platform/linux/register_image.hpp"
@@ -38,8 +39,8 @@ static bool memoryRan,refuseMemoryRestore,dropMemoryPatch,sendMemorySignal;
 static unsigned droppedMemoryPatches;
 static bool memorySignalSent;
 static bool failRestore, forwardedMutation;
-extern "C" long __real_ptrace(enum __ptrace_request, ...);
-extern "C" long __wrap_ptrace(enum __ptrace_request request, ...) {
+extern "C" long __real_ptrace(ce_ptrace_request, ...);
+extern "C" long __wrap_ptrace(ce_ptrace_request request, ...) {
     va_list args; va_start(args, request);
     const pid_t tid = va_arg(args, pid_t);
     void* address = va_arg(args, void*); void* data = va_arg(args, void*);

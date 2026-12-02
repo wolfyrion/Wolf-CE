@@ -46,6 +46,19 @@ cmake --build build
 cmake --install build --prefix ~/.local    # adds Wolf CE to your app menu
 ```
 
+The packages to build with (Fedora, Debian and Ubuntu checked in fresh
+containers on 2 December 2026, Arch on the maintainer's PC):
+
+| System | Packages |
+|---|---|
+| Fedora 44 | `sudo dnf install gcc-c++ cmake ninja-build git qt6-qtbase-devel openssl-devel elfutils-devel capstone-devel libX11-devel` |
+| Debian 13, Ubuntu 24.04 | `sudo apt install g++ cmake ninja-build git qt6-base-dev libssl-dev libdw-dev libcapstone-dev libx11-dev` |
+| Arch Linux | `sudo pacman -S --needed base-devel cmake ninja git qt6-base openssl elfutils capstone libx11` |
+
+Optional: `libstdc++-static` on Fedora (the trainer runner and the Vulkan
+overlay then carry their own C++ runtime), and `gcc-multilib` on Debian and
+Ubuntu (32-bit test programs and the 32-bit Vulkan overlay).
+
 Capstone and Keystone are downloaded and built automatically if your system
 doesn't provide them. Without OpenSSL password-protected tables cannot be
 saved, and trainers and releases cannot be signed or checked.

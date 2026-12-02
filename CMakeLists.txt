@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cecore VERSION 2.2.8 LANGUAGES C CXX)
+project(cecore VERSION 2.2.9 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -513,10 +513,23 @@ endif()
 # core/trainer_data.hpp); Wolf CE appends a trainer's cheats to it as data.
 # It needs only libc at run time (libcrypto is loaded if present, to check
 # signatures), so a trainer runs on other distributions.
+# A copy of the C++ runtime inside the runner and the Vulkan layer, so they
+# run where the system's is older (libstdc++-static on Fedora; other
+# systems ship it with g++). Without it both use the system's.
+include(CheckCXXSourceCompiles)
+set(CMAKE_REQUIRED_FLAGS "-static-libstdc++ -static-libgcc")
+check_cxx_source_compiles("#include <string>\nint main(){std::string s;return (int)s.size();}" CECORE_HAVE_STATIC_LIBSTDCXX)
+unset(CMAKE_REQUIRED_FLAGS)
+if(CECORE_HAVE_STATIC_LIBSTDCXX)
+    set(CECORE_STATIC_CXX_RUNTIME -static-libstdc++ -static-libgcc)
+else()
+    set(CECORE_STATIC_CXX_RUNTIME "")
+    message(STATUS "Static C++ runtime: not available (install libstdc++-static); the trainer runner and the Vulkan layer use the system's")
+endif()
 add_executable(wolfce-trainer-runner runner/wolfce_trainer_runner.cpp core/trainer_data.cpp core/json.cpp)
 target_include_directories(wolfce-trainer-runner PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(wolfce-trainer-runner PRIVATE dl)
-target_link_options(wolfce-trainer-runner PRIVATE -static-libstdc++ -static-libgcc -s)
+target_link_options(wolfce-trainer-runner PRIVATE ${CECORE_STATIC_CXX_RUNTIME} -s)
 # Releases ship one runner built on an older system (packaging/build-runner.sh)
 # in every package; CECORE_TRAINER_RUNNER names that file, which is then
 # installed, as is, instead of the runner built here. A rebuild of the tree
@@ -620,7 +633,7 @@ if(CECORE_HAVE_VK_LAYER_HEADER)
     # -Bsymbolic: the layer's vkGetInstanceProcAddr and vkCreateInstance are its
     # own inside it. A game linked against libvulkan has the loader's symbols of
     # the same names in the global scope, and the layer handed those out.
-    target_link_options(ce_vulkan_overlay_layer PRIVATE -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,-Bsymbolic)
+    target_link_options(ce_vulkan_overlay_layer PRIVATE ${CECORE_STATIC_CXX_RUNTIME} -Wl,--exclude-libs,ALL -Wl,-Bsymbolic)
     # The same layer for 32-bit games (older DXVK titles), when the compiler can
     # build 32-bit code with a static C++ runtime (gcc-multilib), and not
     # under ThreadSanitizer (it has no 32-bit runtime).
@@ -1239,7 +1252,20 @@ if(CECORE_BUILD_TESTS)
                 add_dependencies(cecore_test spin_fixture32)
             endif()
         endif()
-        foreach(bits IN ITEMS 64 32)
+        # The 32-bit fixture needs the kernel's i386 headers (asm/ for -m32,
+        # from gcc-multilib on Debian and Ubuntu); without them only the
+        # 64-bit one is built and the 32-bit checks that run it are skipped.
+        set(_ce_saved_required_flags "${CMAKE_REQUIRED_FLAGS}")
+        set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -m32 -ffreestanding")
+        check_c_source_compiles("#include <linux/filter.h>\n#include <linux/seccomp.h>\n#include <asm/unistd.h>\nint main(void) { return __NR_exit; }"
+                                CECORE_HAVE_I386_KERNEL_HEADERS)
+        set(CMAKE_REQUIRED_FLAGS "${_ce_saved_required_flags}")
+        unset(_ce_saved_required_flags)
+        set(_ce_fixture_bits 64)
+        if(CECORE_HAVE_I386_KERNEL_HEADERS)
+            list(APPEND _ce_fixture_bits 32)
+        endif()
+        foreach(bits IN LISTS _ce_fixture_bits)
             add_executable(compatibility_fixture${bits} test/compatibility_fixture.c)
             target_compile_options(compatibility_fixture${bits} PRIVATE
                 -m${bits} -ffreestanding -fno-builtin -fno-pie -fno-stack-protector -fomit-frame-pointer -fno-sanitize=all)
@@ -1251,6 +1277,28 @@ if(CECORE_BUILD_TESTS)
         target_link_libraries(compatibility_integration PRIVATE cecore)
         add_executable(wine_integration test/wine_integration.cpp)
         target_link_libraries(wine_integration PRIVATE cecore)
+    endif()
+    # A program linked with packed relative relocations (DT_RELR), when the
+    # linker can, for the file RTTI reader's test.
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_LINK_OPTIONS "-Wl,-z,pack-relative-relocs")
+    check_cxx_source_compiles("int main(){return 0;}" CECORE_LINKER_HAS_RELR)
+    unset(CMAKE_REQUIRED_LINK_OPTIONS)
+    if(CECORE_LINKER_HAS_RELR AND TARGET cecore_test)
+        add_executable(rtti_relr_fixture test/rtti_relr_fixture.cpp)
+        target_link_options(rtti_relr_fixture PRIVATE -pie -Wl,-z,pack-relative-relocs)
+        set_target_properties(rtti_relr_fixture PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
+        add_dependencies(cecore_test rtti_relr_fixture)
+        target_compile_definitions(cecore_test PRIVATE CE_RTTI_RELR_FIXTURE="$<TARGET_FILE:rtti_relr_fixture>")
+    endif()
+    # And one built without PIE (ET_EXEC at a fixed address), as older games are.
+    if(TARGET cecore_test)
+        add_executable(rtti_nopie_fixture test/rtti_relr_fixture.cpp)
+        target_compile_options(rtti_nopie_fixture PRIVATE -fno-pie)
+        target_link_options(rtti_nopie_fixture PRIVATE -no-pie)
+        set_target_properties(rtti_nopie_fixture PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE OFF)
+        add_dependencies(cecore_test rtti_nopie_fixture)
+        target_compile_definitions(cecore_test PRIVATE CE_RTTI_NOPIE_FIXTURE="$<TARGET_FILE:rtti_nopie_fixture>")
     endif()
     # So the example-scripts test can find the repo's examples/ directory.
     target_compile_definitions(cecore_test PRIVATE CE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

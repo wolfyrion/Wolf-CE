@@ -3804,6 +3804,30 @@ void test_rtti_reader() {
         printf("  a Linux program's file: its classes (%zu) with their bases, without a running program: %s\n", inFile.size(), elfOk ? "OK" : "FAILED");
         if (!elfOk) printf("    hero=%d creature=%d error=%s\n", hero != nullptr, creature != nullptr, error.c_str());
     }
+    // Programs whose type_info pointers are not plain relative relocations:
+    // packed ones (DT_RELR, Fedora 44's default) and none at all (built
+    // without PIE, at a fixed address, as older games are).
+    {
+        std::vector<std::pair<const char*, const char*>> files;
+#ifdef CE_RTTI_RELR_FIXTURE
+        files.push_back({"a program with packed relocations", CE_RTTI_RELR_FIXTURE});
+#endif
+#ifdef CE_RTTI_NOPIE_FIXTURE
+        files.push_back({"a program built without PIE", CE_RTTI_NOPIE_FIXTURE});
+#endif
+        for (const auto& [what, path] : files) {
+            std::string error;
+            const auto inFile = ce::listRttiClassesInFile(path, &error);
+            const ce::RttiClass *hero = nullptr, *creature = nullptr;
+            for (const auto& cls : inFile) {
+                if (cls.name == "wolf_relr_test::Hero") hero = &cls;
+                if (cls.name == "wolf_relr_test::Creature") creature = &cls;
+            }
+            const bool ok = hero && creature && hero->bases.size() == 1 && hero->bases[0] == "wolf_relr_test::Creature";
+            printf("  %s: its classes (%zu) with their bases: %s\n", what, inFile.size(), ok ? "OK" : "FAILED");
+            if (!ok) printf("    hero=%d creature=%d error=%s\n", hero != nullptr, creature != nullptr, error.c_str());
+        }
+    }
 
     // The two checks below read a whole program image, and the second reads
     // this program itself. Each runs in a child of the test, so the copies

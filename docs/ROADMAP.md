@@ -32,8 +32,9 @@ and [ENGINE_GAMES.md](ENGINE_GAMES.md).
 
 ## Wanted, not started
 
-- Reports from other desktops: the cheat keys are checked on GNOME, plain
-  X11 and Sway; KDE Plasma and Hyprland are not.
+- Reports from other desktops: the cheat keys are checked on GNOME (a real
+  session), and on plain X11, Sway, KDE Plasma and Hyprland in containers;
+  a key typed on a real KDE or Hyprland session is not.
 - ARM64 Linux as a first-class host: the code is built and tested in an
   emulated machine, not on hardware.
 

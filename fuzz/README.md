@@ -60,3 +60,13 @@ leaves `build-fuzz/crash-*`: rerun the harness with that file as its only
 argument to reproduce it, fix the reader, and add the file to
 `fuzz/corpus/<harness>/` so it stays covered. CI fuzzes every harness for a
 short time on each push (the `fuzz` job in `.github/workflows/build.yml`).
+
+A log line `LLVM ERROR: ...` followed by `ERROR: libFuzzer: fuzz target
+exited`, after which the run goes on and ends with `Done N runs`, is not a
+crash. Keystone ends its process on some malformed lines (LLVM's
+`report_fatal_error` calls `exit`). Wolf CE assembles in a forked worker
+(`arch/assembler.cpp`), so only the worker ends, and the line gets an
+error. The worker is a fork of the harness, so it still runs libFuzzer's
+exit handler, which prints the message. `fuzz_gdb_remote` met one on
+2 December 2026 (`b+7e-mE` as an AArch64 operand). A real crash stops the
+harness and leaves a `crash-*` file.

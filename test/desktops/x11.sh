@@ -4,7 +4,7 @@
 # The overlay's key is pressed from outside while another program is
 # attached; Wolf CE writes "collapsed" to its settings file when it reacts.
 pacman -Sy --noconfirm --needed qt6-base qt6-svg xorg-server-xvfb openbox xdotool xorg-xprop dbus libxkbcommon-x11 xcb-util-cursor ttf-dejavu capstone elfutils qt6-wayland >/dev/null 2>&1 || { echo "install FAILED"; exit 1; }
-export HOME=/root XDG_RUNTIME_DIR=/tmp/run LANG=C.UTF-8 PATH=/inst/bin:$PATH
+export HOME=/root XDG_RUNTIME_DIR=/tmp/run LANG=C.UTF-8 PATH=/inst/bin:$PATH LD_LIBRARY_PATH=/inst/lib
 mkdir -p $XDG_RUNTIME_DIR $HOME/.config/WolfCE; chmod 700 $XDG_RUNTIME_DIR
 printf '[overlay]\ninGame=true\n[ui]\nsplash=false\n' > $HOME/.config/WolfCE/WolfCE.conf
 Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &

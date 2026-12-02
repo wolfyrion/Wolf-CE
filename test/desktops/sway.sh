@@ -4,7 +4,7 @@
 # gives keys to programs. "wolfce --press" must run the overlay's key, also
 # from a key bound in Sway's own config (pressed with wtype).
 pacman -Sy --noconfirm --needed qt6-base qt6-svg qt6-wayland sway wtype dbus ttf-dejavu capstone elfutils xorg-xwayland libxkbcommon-x11 xcb-util-cursor >/dev/null 2>&1 || { echo "install FAILED"; exit 1; }
-export HOME=/root XDG_RUNTIME_DIR=/tmp/run LANG=C.UTF-8 PATH=/inst/bin:$PATH
+export HOME=/root XDG_RUNTIME_DIR=/tmp/run LANG=C.UTF-8 PATH=/inst/bin:$PATH LD_LIBRARY_PATH=/inst/lib
 mkdir -p $XDG_RUNTIME_DIR $HOME/.config/WolfCE $HOME/.config/sway; chmod 700 $XDG_RUNTIME_DIR
 printf '[overlay]\ninGame=true\n[ui]\nsplash=false\n' > $HOME/.config/WolfCE/WolfCE.conf
 cat > $HOME/.config/sway/config <<'S'

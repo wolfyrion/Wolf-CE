@@ -96,7 +96,8 @@ Which desktop does what, and how it was checked:
 | GNOME (Wayland) | the desktop's global shortcuts, one question | on the maintainer's PC |
 | Any X11 desktop or window manager | a key grab, no question | in a container (Openbox), `tools/check-desktops.sh` |
 | Sway and other desktops without a shortcuts service | keys bound in the desktop's config to `wolfce --press` | in a container (Sway 1.12), `tools/check-desktops.sh` |
-| KDE Plasma 6, Hyprland | the same global shortcuts service as GNOME | not checked: they need a real desktop session. `wolfce --press` works there too, bound in System Settings > Shortcuts or in `hyprland.conf` |
+| KDE Plasma 6 | the same global shortcuts service as GNOME: KDE asks once, then the keys are in System Settings > Shortcuts | in a container (KWin 6.8, KDE's shortcuts portal), `tools/check-desktops.sh`: KDE's shortcut service runs the key, Wolf CE reacts |
+| Hyprland | the same global shortcuts service: the keys are listed by `hyprctl globalshortcuts` as `wolfce:key_...`; bind a key to one in your config (`global` dispatcher) | in a container (Hyprland 0.57), `tools/check-desktops.sh`: Hyprland runs the key, Wolf CE reacts |
 
 A desktop that has no such service (Sway and other wlroots desktops
 without the shortcuts portal) cannot give keys to a program. There you bind

@@ -1025,6 +1025,11 @@ std::vector<RttiClass> listRttiClassesInELFBytes(std::span<const uint8_t> file, 
     const uint16_t machine = static_cast<uint16_t>(elf.at(0x12, 2));
     if (machine != 62 && machine != 3) return fail("an ELF file for a processor that is not read (x86-64 and i386 are)");
     const size_t width = wide ? 8 : 4;
+    // A program built without PIE (ET_EXEC: older games, and some
+    // distributions' builds) holds absolute addresses and has no relative
+    // relocations: its image is read where it says it loads. Others
+    // (ET_DYN) are placed at a base of the reader's choosing.
+    const uintptr_t elfBase = elf.at(0x10, 2) == 2 ? 0 : kElfBase;
     const uint64_t headers = elf.word(wide ? 0x20 : 0x1C);
     const uint64_t headerSize = elf.at(wide ? 0x36 : 0x2A, 2), headerCount = elf.at(wide ? 0x38 : 0x2C, 2);
     if (!headerCount || headerCount > 256 || headerSize < (wide ? 56u : 32u)) return fail("the ELF file has no program headers");
@@ -1073,13 +1078,13 @@ std::vector<RttiClass> listRttiClassesInELFBytes(std::span<const uint8_t> file, 
     for (int k = 0; k < 3; ++k) {
         const uint64_t table = extra + static_cast<uint64_t>(k) * 0x100, info = table + 0x40, name = table + 0x60;
         standIn[k] = table;                                   // where the symbol _ZTV... would be
-        put(table + width, kElfBase + info);                   // [offset to top][type_info]; functions follow
-        put(info, kElfBase + table + 2 * width);               // the type_info's own vtable: any readable place
-        put(info + width, kElfBase + name);
+        put(table + width, elfBase + info);                   // [offset to top][type_info]; functions follow
+        put(info, elfBase + table + 2 * width);               // the type_info's own vtable: any readable place
+        put(info + width, elfBase + name);
         std::memcpy(image.data() + name, kRuntime[k], std::strlen(kRuntime[k]) + 1);
     }
     // The dynamic section: where the relocations, the symbols and their names are.
-    uint64_t rela = 0, relaSize = 0, rel = 0, relSize = 0, symbols = 0, strings = 0, stringsSize = 0;
+    uint64_t rela = 0, relaSize = 0, rel = 0, relSize = 0, relr = 0, relrSize = 0, symbols = 0, strings = 0, stringsSize = 0;
     const uint64_t entry = wide ? 16 : 8;
     for (uint64_t at = dynamicOffset; dynamicSize >= entry && at <= dynamicOffset + dynamicSize - entry && at - dynamicOffset < (uint64_t(1) << 20); at += entry) {
         const uint64_t tag = elf.word(at), value = elf.word(at + width);
@@ -1089,6 +1094,8 @@ std::vector<RttiClass> listRttiClassesInELFBytes(std::span<const uint8_t> file, 
         case 8: relaSize = value; break;
         case 17: rel = value; break;
         case 18: relSize = value; break;
+        case 36: relr = value; break;       // DT_RELR: packed relative relocations
+        case 35: relrSize = value; break;   // DT_RELRSZ
         case 6: symbols = value; break;
         case 5: strings = value; break;
         case 10: stringsSize = value; break;
@@ -1099,6 +1106,19 @@ std::vector<RttiClass> listRttiClassesInELFBytes(std::span<const uint8_t> file, 
     // A symbol's address in the image: its own when the file defines it, a
     // stand-in for the runtime's three classes or for another library's
     // type_info, else 0.
+    // A symbol's name, empty when it has none within reach.
+    auto symbolName = [&](uint64_t index) -> std::string {
+        const uint64_t symbol = symbols + index * (wide ? 24 : 16);
+        if (!symbols || !strings || symbol >= image.size() || image.size() - symbol < (wide ? 24u : 16u)) return {};
+        uint32_t nameOffset = 0;
+        std::memcpy(&nameOffset, image.data() + symbol, 4);
+        const uint64_t name = strings + nameOffset;
+        if (nameOffset >= stringsSize || name >= image.size()) return {};
+        const size_t most = static_cast<size_t>(std::min<uint64_t>(image.size() - name, 300));
+        const size_t length = strnlen(reinterpret_cast<const char*>(image.data() + name), most);
+        if (length >= most) return {};
+        return std::string(reinterpret_cast<const char*>(image.data() + name), length);
+    };
     auto symbolAddress = [&](uint64_t index) -> uint64_t {
         const uint64_t symbol = symbols + index * (wide ? 24 : 16);
         if (!symbols || symbol >= image.size() || image.size() - symbol < (wide ? 24u : 16u)) return 0;
@@ -1107,7 +1127,7 @@ std::vector<RttiClass> listRttiClassesInELFBytes(std::span<const uint8_t> file, 
         uint16_t section = 0;
         std::memcpy(&section, image.data() + symbol + (wide ? 6 : 14), 2);
         const uint64_t value = get(symbol + (wide ? 8 : 4));
-        if (section != 0) return value ? kElfBase + value : 0;
+        if (section != 0) return value ? elfBase + value : 0;
         const uint64_t name = strings + nameOffset;
         if (!strings || nameOffset >= stringsSize || name >= image.size()) return 0;
         const size_t most = static_cast<size_t>(std::min<uint64_t>(image.size() - name, 300));
@@ -1115,7 +1135,7 @@ std::vector<RttiClass> listRttiClassesInELFBytes(std::span<const uint8_t> file, 
                                strnlen(reinterpret_cast<const char*>(image.data() + name), most));
         if (text.size() >= most) return 0;   // no end within reach: not a name
         for (int k = 0; k < 3; ++k)
-            if (text == std::string("_ZTV") + kRuntime[k]) return kElfBase + standIn[k];
+            if (text == std::string("_ZTV") + kRuntime[k]) return elfBase + standIn[k];
         // The type_info of a class of another library (a base class from Qt,
         // from the engine's own library): a stand-in that carries its name,
         // so the base is named. "_ZTI" + the name the type_info would hold.
@@ -1123,11 +1143,11 @@ std::vector<RttiClass> listRttiClassesInELFBytes(std::span<const uint8_t> file, 
             if (auto known = outside.find(text); known != outside.end()) return known->second;
             const uint64_t info = image.size();
             image.resize(image.size() + 2 * width + text.size() - 4 + 1 + 16, 0);
-            put(info, kElfBase + standIn[0] + 2 * width);          // as a plain class: no bases of its own are known
-            put(info + width, kElfBase + info + 2 * width);
+            put(info, elfBase + standIn[0] + 2 * width);          // as a plain class: no bases of its own are known
+            put(info + width, elfBase + info + 2 * width);
             std::memcpy(image.data() + info + 2 * width, text.c_str() + 4, text.size() - 4);
-            outside.emplace(text, kElfBase + info);
-            return kElfBase + info;
+            outside.emplace(text, elfBase + info);
+            return elfBase + info;
         }
         return 0;
     };
@@ -1141,22 +1161,44 @@ std::vector<RttiClass> listRttiClassesInELFBytes(std::span<const uint8_t> file, 
             const uint32_t kind = wide ? static_cast<uint32_t>(info) : static_cast<uint32_t>(info & 0xff);
             const uint64_t symbol = wide ? info >> 32 : info >> 8;
             if (kind == 8) {                                   // R_X86_64_RELATIVE, R_386_RELATIVE
-                put(place, kElfBase + addend);
+                put(place, elfBase + addend);
             } else if (kind == 1 || kind == 6) {               // a symbol's address: _64 or _32, and GLOB_DAT
                 if (const uint64_t target = symbolAddress(symbol)) put(place, target + (kind == 1 ? addend : 0));
             } else if (kind == 5) {                            // COPY: the runtime's vtable is copied to here
-                const uint64_t target = symbolAddress(symbol);
+                // The copy's symbol is defined in the program itself (at the
+                // copy), so it is known by its name, not by where it points.
+                const std::string name = symbolName(symbol);
                 for (int k = 0; k < 3; ++k)
-                    if (target == kElfBase + standIn[k]) put(place + width, get(standIn[k] + width));
+                    if (name == std::string("_ZTV") + kRuntime[k]) put(place + width, get(standIn[k] + width));
             }
         }
     };
     relocate(rela, relaSize, true);
     relocate(rel, relSize, false);
+    // Packed relative relocations (-z pack-relative-relocs, the default of
+    // some distributions' compilers, Fedora 44's among them): an even word
+    // is an address to relocate, an odd word a bitmap of the words after
+    // the last one. The value already in place is the addend.
+    if (relr && relr < image.size()) {
+        const uint64_t end = relr + std::min<uint64_t>(relrSize, image.size() - relr);
+        const uint64_t bits = 8 * width - 1;
+        uint64_t next = 0;
+        for (uint64_t at = relr; at + width <= end; at += width) {
+            const uint64_t word = get(at);
+            if (!(word & 1)) {
+                put(word, elfBase + get(word));
+                next = word + width;
+            } else {
+                for (uint64_t bit = 1; bit <= bits; ++bit)
+                    if ((word >> bit) & 1) put(next + (bit - 1) * width, elfBase + get(next + (bit - 1) * width));
+                next += bits * width;
+            }
+        }
+    }
     // Only the file's own image is searched: the stand-ins after it are
     // there to be read, not to be listed as classes.
-    PeImageProcess process(kElfBase, std::move(image), wide);
-    auto classes = listRttiClasses(process, {{kElfBase, kElfBase + static_cast<uintptr_t>(extra)}}, limit);
+    PeImageProcess process(elfBase, std::move(image), wide);
+    auto classes = listRttiClasses(process, {{elfBase, elfBase + static_cast<uintptr_t>(extra)}}, limit);
     if (classes.empty() && error) *error = "no classes with RTTI in the file (built without it, or not C++)";
     return classes;
 }

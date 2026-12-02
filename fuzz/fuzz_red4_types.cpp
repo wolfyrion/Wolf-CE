@@ -77,7 +77,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         if (ce::findRed4ClassReferences(process, layout->classAddress, 16).size() > 16) __builtin_trap();
         // Its objects, with the whole image standing for the game's program.
         const auto live = ce::findRed4Objects(process, layout->classAddress, {{kBase, kBase + size}}, 16);
-        if (live.objects.size() > 16 || live.classSlot > 0x80 || (live.objects.empty() != (live.classSlot == 0))) __builtin_trap();
+        // The class slot is the engine's fixed +0x30, found objects or none;
+        // no more objects than asked, and none without a place behind it.
+        if (live.objects.size() > 16 || live.classSlot != 0x30 || live.objects.size() > live.places) __builtin_trap();
     }
     return 0;
 }

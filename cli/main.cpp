@@ -3588,8 +3588,18 @@ static int cmd_pe_classes(int argc, char** argv) {
     }
     if (ordered.size() > most) printf("  ... %zu more (narrow with a text, or --limit <count>)\n", ordered.size() - most);
     const bool linuxFile = !all.empty() && all.front().abi == ce::RttiAbi::Itanium;
+    // A Linux program built without PIE (ET_EXEC) is read where it loads.
+    bool fixedAddress = false;
+    if (linuxFile) {
+        unsigned char header[18] = {};
+        if (FILE* f = fopen(argv[2], "rb")) {
+            fixedAddress = fread(header, 1, sizeof header, f) == sizeof header && header[16] == 2 && header[17] == 0;
+            fclose(f);
+        }
+    }
     printf("(%zu of %zu classes; vtable addresses are %s)\n", ordered.size(), all.size(),
-           linuxFile ? "the file's own plus 0x10000000" : "for the program's preferred base");
+           !linuxFile ? "for the program's preferred base"
+           : fixedAddress ? "the program's own (built without PIE, it loads there)" : "the file's own plus 0x10000000");
     return ordered.empty() ? 1 : 0;
 }
 

@@ -3,6 +3,24 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.9: C++ classes in more program files, KDE and Hyprland checks (2026-12-02)
+
+- C++ classes from a program's file (`wolfce-cli pe-classes <file>`,
+  without a running game) are found in programs built without PIE, as
+  older native Linux games are, and in programs linked with packed
+  relocations (`-z pack-relative-relocs`, the default of some
+  distributions' compilers, Fedora's among them). Both showed no classes
+  before. For a program built without PIE the addresses shown are its own.
+- Builds from source on Fedora 44, Debian 13 and Ubuntu 24.04, checked in
+  fresh containers; `docs/INSTALL.md` lists each system's packages. The
+  32-bit test programs and the static C++ runtime are used only where the
+  system has them.
+- The cheat keys and the in-game overlay are checked on KDE Plasma and
+  Hyprland through their shortcuts portals, besides X11 and Sway
+  (`tools/check-desktops.sh`).
+- Fuzzing: every reader ran thirty minutes; a wrong expectation in the
+  Cyberpunk class reader's harness was fixed.
+
 ## v2.2.8: Cyberpunk 2077 objects, the last Cheat Engine Lua functions (2026-12-02)
 
 - Cyberpunk 2077: `wolfce-cli red4 <pid> --class C --objects` lists the

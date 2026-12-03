@@ -41,6 +41,12 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.12" date="2026-12-03">
+      <description>
+        <p>The Appearance Finder no longer crashes when it opens on a game
+        that has a game profile.</p>
+      </description>
+    </release>
     <release version="2.2.11" date="2026-12-03">
       <description>
         <p>Steam Deck: with the controller's cheats on, Back with the right

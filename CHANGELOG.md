@@ -3,6 +3,13 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.12: Appearance Finder crash fixed (2026-12-03)
+
+- Game Engines > Appearance Finder... crashed when it opened on a game
+  with a game profile (Hollow Knight): it matched the game against a
+  temporary list of profiles and then used the match after the list was
+  gone. The list is kept now, and a temporary list no longer compiles.
+
 ## v2.2.11: Steam Deck controls for the overlay, older kernels checked (2026-12-03)
 
 - Steam Deck: with the controller's cheats on (Settings > Gamepad), Back

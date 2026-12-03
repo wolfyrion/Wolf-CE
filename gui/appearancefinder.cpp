@@ -140,9 +140,11 @@ AppearanceFinderWindow::AppearanceFinderWindow(ce::ProcessHandle* proc, QWidget*
     layout->addWidget(tabs);
     setCentralWidget(outer);
     profilesFolder_ = QString::fromStdString(ce::defaultProfilesFolder());
-    if (proc_)
-        if (const auto* match = ce::matchGameProfile(ce::allGameProfiles(profilesFolder_.toStdString()), *proc_))
-            setProfile(*match);
+    // The list must outlive the match, which points into it.
+    if (proc_) {
+        const auto profiles = ce::allGameProfiles(profilesFolder_.toStdString());
+        if (const auto* match = ce::matchGameProfile(profiles, *proc_)) setProfile(*match);
+    }
 }
 
 void AppearanceFinderWindow::setProfile(const ce::GameProfile& profile) {

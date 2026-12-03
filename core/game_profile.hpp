@@ -82,6 +82,10 @@ const GameProfile* matchGameProfile(const std::vector<GameProfile>& profiles, st
 /// The profile of the game in `proc`: its executable, or under Wine and
 /// Proton a mapped .exe, matched by file name.
 const GameProfile* matchGameProfile(const std::vector<GameProfile>& profiles, ProcessHandle& proc);
+// The match points into the list: a temporary list would leave it dangling
+// (the Appearance Finder crashed on that in 2.2.11).
+const GameProfile* matchGameProfile(std::vector<GameProfile>&& profiles, std::string_view executable) = delete;
+const GameProfile* matchGameProfile(std::vector<GameProfile>&& profiles, ProcessHandle& proc) = delete;
 
 /// ~/.local/share/WolfCE/profiles ($XDG_DATA_HOME/WolfCE/profiles), where the
 /// user's and shared profiles go. Not created here.

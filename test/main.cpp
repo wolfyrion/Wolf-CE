@@ -191,6 +191,7 @@ int main(int argc, char* argv[]) {
     test_device_mapping_not_module();
     test_scan_directory_cleanup();
     test_scan_thread_priority();
+    test_crash_report();
     test_scan_review_fixes();
     test_cheat_table_json();
     test_mono_dissector_parse();

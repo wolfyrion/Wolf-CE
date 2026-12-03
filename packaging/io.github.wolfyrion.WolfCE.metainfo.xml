@@ -41,6 +41,13 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.13" date="2026-12-03">
+      <description>
+        <p>If Wolf CE crashes, the next start offers a short report (the
+        version, the system and where it happened, without personal data)
+        as a new GitHub issue. Nothing is sent by itself.</p>
+      </description>
+    </release>
     <release version="2.2.12" date="2026-12-03">
       <description>
         <p>The Appearance Finder no longer crashes when it opens on a game

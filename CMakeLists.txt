@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cecore VERSION 2.2.12 LANGUAGES C CXX)
+project(cecore VERSION 2.2.13 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -278,6 +278,7 @@ add_library(cecore SHARED
     core/update_proof.cpp
     core/base_signatures.cpp
     core/app_update.cpp
+    core/crash_report.cpp
     core/script_versions.cpp
     core/console_ram.cpp
     core/console_disasm.cpp

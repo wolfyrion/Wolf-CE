@@ -3,6 +3,19 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.13: crash reports (2026-12-03)
+
+- Crash reports: if Wolf CE itself crashes, it saves a short report (the
+  version, the system, where it happened; the home folder written as `~`)
+  in `~/.local/share/WolfCE/crashes`, and the next start offers it once as
+  a new GitHub issue that you see before it is posted. Nothing is sent by
+  itself. `WOLFCE_NO_CRASH_REPORT=1` turns it off.
+- `tools/check-gui-asan.sh`: every GUI test, the walk through all windows,
+  menus and dialogs, and optionally a real game on a private headless
+  screen, under AddressSanitizer and UBSan (both crashes found while
+  recording on 2.2.11 were memory used after it was freed). No report on
+  the current code.
+
 ## v2.2.12: Appearance Finder crash fixed (2026-12-03)
 
 - Game Engines > Appearance Finder... crashed when it opened on a game

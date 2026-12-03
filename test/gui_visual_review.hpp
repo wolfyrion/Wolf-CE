@@ -329,7 +329,14 @@ static int renderGuiReview(const QString& directory, pid_t pid, uintptr_t valueA
             // A real First Scan, so the results list and its menu show live data.
             uiSelect(main.findChild<QComboBox*>("scanValueType"), "4 Bytes", "MainWindow");
             uiSelect(main.findChild<QComboBox*>("scanComparison"), "Exact Value", "MainWindow");
+#ifdef __SANITIZE_ADDRESS__
+            // Under AddressSanitizer the target (a fork of this program)
+            // holds terabytes of zeroed shadow memory: a scan for 0 wrote
+            // a hundred GiB of results. Any less common value will do.
+            main.findChild<QLineEdit*>("scanValue")->setText("1");
+#else
             main.findChild<QLineEdit*>("scanValue")->setText("0");
+#endif
             for (auto* button : main.findChildren<QPushButton*>())
                 if (uiTextIs(button->text(), "First Scan")) button->click();
             // Until the scan's results are in the table (a busy machine takes longer).

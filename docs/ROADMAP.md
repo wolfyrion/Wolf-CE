@@ -13,8 +13,10 @@ and [ENGINE_GAMES.md](ENGINE_GAMES.md).
   format versions, and one running game for each engine that is read by
   its C++ class names (FromSoftware's, REDengine, Source, id Tech, Decima).
 - **Cyberpunk 2077.** Classes and fields come from its script files, and
-  where the fields sit in memory from the running game's class records
-  (checked against the game). Open: its live objects on the running game.
+  where the fields sit in memory from the running game's class records;
+  its live objects and their fields are found on the running game (from
+  2.2.8, in the CLI, the C++ class browser and the agents' tools; checked
+  on the game).
 - **Tables that follow a game update.** One table keeps a cheat's scripts
   for several game versions and the repair is offered when an update is
   seen. Open: a real game update to confirm it.

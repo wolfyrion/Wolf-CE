@@ -600,3 +600,10 @@ The full list: [Lua compatibility](LUA_COMPAT.md).
 Open an issue with the game's name, its store (Steam, GOG...), whether it
 runs under Proton, and what the tool printed. For Unreal games the
 `layout` line, for update-proof and repair the report text.
+
+If Wolf CE itself crashes, it saves a short report in
+`~/.local/share/WolfCE/crashes`: the version, your system (distribution,
+kernel) and where in Wolf CE it happened, with your home folder written as
+`~`. The next start shows it once and offers **Report on GitHub...**, which
+opens a new issue with the report filled in; nothing is sent until you post
+it. `WOLFCE_NO_CRASH_REPORT=1` turns the reports off.

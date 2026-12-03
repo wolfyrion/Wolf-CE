@@ -69,6 +69,7 @@
 #include "analysis/appearance.hpp"
 #include "analysis/look_changes.hpp"
 #include "core/game_profile.hpp"
+#include "core/crash_report.hpp"
 #include "core/modding_guide.hpp"
 #include "core/rom_patch.hpp"
 #include "platform/linux/bios_emulators.hpp"
@@ -9099,4 +9100,39 @@ void test_luajit_reader() {
     words[(0x160 + 0xa0) / 8] = 0;
     const bool none = ce::findLuaJitStates(self, options).empty();
     printf("  no state when the global state does not link back to its thread: %s\n", none ? "OK" : "FAILED");
+}
+
+// A crash of Wolf CE leaves a report the next start offers (core/crash_report).
+void test_crash_report() {
+    printf("\n── Test: crash report ──\n");
+    const std::string url = ce::crashIssueUrl("owner/repo", {"x", "Wolf CE crashed: SIGSEGV\nprogram: wolfce 1\n" + std::string(20000, 'a')});
+    const bool link = url.rfind("https://github.com/owner/repo/issues/new?title=Wolf%20CE%20crashed%3A%20SIGSEGV&body=", 0) == 0 &&
+                      url.size() <= 8000 && url.find("%28cut%29") != std::string::npos;
+    const bool home = ce::withoutHome("/home/ann/x /home/anna/y /home/ann", "/home/ann") == "~/x /home/anna/y ~";
+    printf("  the issue link fits GitHub's limit, the home folder is written as ~: %s\n", link && home ? "OK" : "FAILED");
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    char dir[] = "/tmp/wolfce-crash-XXXXXX";
+    if (!mkdtemp(dir)) { printf("  a crash writes its report: FAILED (temp)\n"); return; }
+    const pid_t child = fork();
+    if (child == 0) {
+        ce::installCrashHandler(dir, {"wolfce", "9.9.9", "6.9", "table: /fake/home/tables/x.CT\n"});
+        volatile int* nowhere = nullptr;
+        *nowhere = 1;   // the crash
+        _exit(0);
+    }
+    int status = 0;
+    const bool died = child > 0 && waitpid(child, &status, 0) == child && WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV;
+    const auto report = ce::pendingCrashReport(dir, "/fake/home");
+    const bool written = died && report && report->text.rfind("Wolf CE crashed: SIGSEGV", 0) == 0 &&
+                         report->text.find("program: wolfce 9.9.9") != std::string::npos &&
+                         report->text.find("system: ") != std::string::npos &&
+                         report->text.find("table: ~/tables/x.CT") != std::string::npos &&
+                         report->text.find("fault address: 0x0000000000000000") != std::string::npos &&
+                         report->text.find(" frames)") != std::string::npos;
+    if (report) ce::markCrashReportSeen(report->path);
+    const bool once = !ce::pendingCrashReport(dir, "/fake/home");
+    std::filesystem::remove_all(dir);
+    printf("  a crash writes its report, ends as the signal would, and is offered once: %s\n", written && once ? "OK" : "FAILED");
+    if (!written && report) printf("%s\n", report->text.c_str());
+#endif
 }

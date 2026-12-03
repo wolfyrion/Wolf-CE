@@ -254,6 +254,7 @@ void test_memory_access_problem();
 void test_agent_chat();
 void test_scan_directory_cleanup();
 void test_scan_thread_priority();
+void test_crash_report();
 void test_scan_review_fixes();
 void test_agent_mcp();
 void test_recover_store();

@@ -1115,6 +1115,13 @@ static bool mainWindowRuntimeChecks(pid_t first, pid_t second) {
                 // every value; I Can't See a Number is the way to do that.
                 main.huntFirst();
                 const QString asked = steps ? steps->text() : QString();
+#ifdef __SANITIZE_ADDRESS__
+                // The target is a fork of this test: under ASan an unknown
+                // value hunt keeps every byte of its terabytes of shadow
+                // memory (tens of GiB of temporary files). Not run there.
+                const QString afterFirst = QStringLiteral("Step 2, places kept"), afterNext = afterFirst;
+                const bool undoReady = true;
+#else
                 main.huntFirst(true);
                 const QString afterFirst = steps ? steps->text() : QString();
                 main.huntNext(8);   // unchanged
@@ -1122,6 +1129,7 @@ static bool mainWindowRuntimeChecks(pid_t first, pid_t second) {
                 QPushButton* undo = nullptr;
                 for (auto* b : hunt->findChildren<QPushButton*>()) if (b->text() == "Undo Last Answer") undo = b;
                 const bool undoReady = undo && undo->isEnabled();
+#endif
                 // An Any number search for a typed value (the default type).
                 QString anyStep;
                 if (auto* edit = hunt->findChild<QLineEdit*>()) {
@@ -1989,11 +1997,21 @@ static bool tracedChildStaysOpen() {
     return ok;
 }
 
+// Each stage's deadline, longer by WOLFCE_SMOKE_DEADLINE_SCALE (1 to 50):
+// under AddressSanitizer everything runs several times slower.
+static unsigned smokeDeadline(unsigned seconds) {
+    static const unsigned scale = [] {
+        const int value = qEnvironmentVariableIntValue("WOLFCE_SMOKE_DEADLINE_SCALE");
+        return static_cast<unsigned>(value < 1 ? 1 : value > 50 ? 50 : value);
+    }();
+    return seconds * scale;
+}
+
 int main(int argc, char** argv) {
     // Keep the last completed stage visible if the deadline terminates a CI
     // run while stdout is redirected to a file.
     std::setvbuf(stdout,nullptr,_IOLBF,0);
-    alarm(60);   // about 20 s alone; more when other builds and tests share the CPU
+    alarm(smokeDeadline(60));   // about 20 s alone; more when other builds and tests share the CPU
     QTemporaryDir config;
     qputenv("XDG_CONFIG_HOME", config.path().toUtf8());
     qputenv("XDG_CACHE_HOME", config.path().toUtf8());
@@ -2010,7 +2028,7 @@ int main(int argc, char** argv) {
         return a11y_test::run();
     }
     if ((argc == 5 || argc == 6) && QString::fromLocal8Bit(argv[1]) == "--ceserver-target") {
-        alarm(420);   // the pointer scan window over ceserver takes a while
+        alarm(smokeDeadline(420));   // the pointer scan window over ceserver takes a while
         QApplication app(argc, argv);
         app.setOrganizationName("cecore-test");
         app.setApplicationName("gui-ceserver-target");
@@ -2019,7 +2037,7 @@ int main(int argc, char** argv) {
             argc == 6 ? std::strtoull(argv[5], nullptr, 0) : 0) ? 0 : 1;
     }
     if ((argc == 5 || argc == 6) && QString::fromLocal8Bit(argv[1]) == "--target") {
-        alarm(argc == 6 ? 150 : 60);   // the injection stage waits on the gate twice
+        alarm(smokeDeadline(argc == 6 ? 150 : 60));   // the injection stage waits on the gate twice
         QApplication app(argc, argv);
         app.setOrganizationName("cecore-test");
         app.setApplicationName("gui-target");
@@ -2027,7 +2045,7 @@ int main(int argc, char** argv) {
             std::strtoull(argv[3], nullptr, 0), std::strtoull(argv[4], nullptr, 0), argc == 6 ? argv[5] : nullptr) ? 0 : 1;
     }
     if (argc == 4 && QString::fromLocal8Bit(argv[1]) == "--editor-injection-only") {
-        alarm(45);
+        alarm(smokeDeadline(45));
         signal(SIGPIPE, SIG_IGN);
         QApplication app(argc, argv);
         app.setOrganizationName("cecore-test");
@@ -2035,7 +2053,7 @@ int main(int argc, char** argv) {
         return gui_editor_injection_test::run(argv[2], argv[3]) ? 0 : 1;
     }
     if (argc == 4 && QString::fromLocal8Bit(argv[1]) == "--injection-lifecycle-only") {
-        alarm(45);
+        alarm(smokeDeadline(45));
         signal(SIGPIPE, SIG_IGN);
         QApplication app(argc, argv);
         app.setOrganizationName("cecore-test");
@@ -2056,7 +2074,7 @@ int main(int argc, char** argv) {
         return usabilityChecks() && allTypeModelChecks(shot) && allTypeGuiScanChecks(shot.isEmpty() ? QString{} : shot+".controls.png") && guiScanFormatChecks(shot.isEmpty() ? QString{} : shot+".format.png") ? 0 : 1;
     }
     if (argc==4 && (QString::fromLocal8Bit(argv[1]).startsWith("gdb-") || QString::fromLocal8Bit(argv[1])=="qemu-gui")) {
-        alarm(40);
+        alarm(smokeDeadline(40));
         QApplication app(argc,argv);
         app.setOrganizationName("cecore-test");app.setApplicationName("gdb-gui");
         return gdbGuiChecks(QString::fromLocal8Bit(argv[1]),QString::fromLocal8Bit(argv[2]),QString::fromLocal8Bit(argv[3]).toInt());
@@ -2070,7 +2088,7 @@ int main(int argc, char** argv) {
     if (const QString language = qEnvironmentVariable("CE_LANG"); !language.isEmpty())
         ce::gui::installTranslators(app, language);
     if (argc == 3 && QString::fromLocal8Bit(argv[1]) == "--screenshots") {
-        alarm(300);
+        alarm(smokeDeadline(300));
         int result = renderGuiReview(QString::fromLocal8Bit(argv[2]), first, reinterpret_cast<uintptr_t>(&watched));
         kill(first, SIGKILL); kill(second, SIGKILL);
         waitpid(first, nullptr, 0); waitpid(second, nullptr, 0);

@@ -8,9 +8,15 @@
 #include "gui/single_instance.hpp"
 #include "gui/memorybrowser.hpp"
 #include "core/log.hpp"
+#include "core/crash_report.hpp"
 #include "gui/theme.hpp"
 #include "gui/i18n.hpp"
 #include <QSystemTrayIcon>
+#include <QDesktopServices>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTimer>
+#include <QUrl>
 #include <QFile>
 #include <QApplication>
 #include <memory>
@@ -239,6 +245,15 @@ int main(int argc, char* argv[]) {
         app.processEvents();
     }
 
+    // A crash of Wolf CE itself leaves a short report (version, system,
+    // stack; the home folder as "~") that the next start offers for a GitHub
+    // issue. Not under the sanitizers, whose own handlers report there.
+    const QString crashFolder = ce::gui::wolfDataFolder() + "/crashes";
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    if (!devRun && qEnvironmentVariableIntValue("WOLFCE_NO_CRASH_REPORT") != 1)
+        ce::installCrashHandler(crashFolder.toStdString(), {"wolfce", CECORE_VERSION, qVersion(), {}});
+#endif
+
     ce::gui::MainWindow w;
     w.setWindowIcon(appIcon);
     // SIGTERM (logout, shutdown, kill), SIGINT and SIGHUP quit as File > Quit
@@ -276,6 +291,24 @@ int main(int argc, char* argv[]) {
     if (startInTray) w.setTrayEnabled(true);
     if (!startInTray || !QSystemTrayIcon::isSystemTrayAvailable()) w.show();
     if (splash) { splash->finish(&w); splash.reset(); }
+    // The report of a crash last time: offered once, sent only by the user.
+    if (!devRun && QGuiApplication::platformName() != QLatin1String("offscreen"))
+        QTimer::singleShot(1500, &w, [&w, crashFolder] {
+            const auto report = ce::pendingCrashReport(crashFolder.toStdString());
+            if (!report) return;
+            ce::markCrashReportSeen(report->path);
+            QMessageBox box(QMessageBox::Warning, QObject::tr("Wolf CE closed unexpectedly"),
+                            QObject::tr("Wolf CE crashed last time. A short report was saved: the version, your "
+                                        "system and where in Wolf CE it happened, with no personal data. Sending "
+                                        "it as a GitHub issue helps fix it; you see the issue before it is posted."),
+                            QMessageBox::NoButton, &w);
+            box.setDetailedText(QString::fromStdString(report->text));
+            auto* send = box.addButton(QObject::tr("Report on GitHub..."), QMessageBox::AcceptRole);
+            box.addButton(QMessageBox::Close);
+            box.exec();
+            if (box.clickedButton() == send)
+                QDesktopServices::openUrl(QUrl(QString::fromStdString(ce::crashIssueUrl("wolfyrion/Wolf-CE", *report))));
+        });
     if (launchAt > 0) {
         QStringList command = startArgs.mid(launchAt + 1);
         if (!command.isEmpty() && command.first() == QLatin1String("--")) command.removeFirst();

@@ -149,6 +149,7 @@ public:
     /// (the table's favorites, else its first cheats); Back+Start turns them
     /// off. Without Back, and with Wolf CE in front, buttons move around it.
     void handleGamepadCombo(const QString& combo);
+    void toggleOverlayHidden();
     /// The records Back + button toggles, in slot order (record ids).
     std::vector<int> gamepadCheatIds() const;
     void applyGamepadSettings();

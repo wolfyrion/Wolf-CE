@@ -1,4 +1,5 @@
 #include "core/wolf_env.hpp"
+#include <system_error>
 #include <charconv>
 #include <bit>
 #include <array>
@@ -2813,21 +2814,29 @@ void runScanWorkers(int count, Worker&& worker) {
     // including when the operating system rejects a later thread creation.
     std::vector<std::jthread> threads;
     threads.reserve(count);
-    try {
-        for (int index = 0; index < count; ++index) {
-            threads.emplace_back([&, index] {
-                lowerThreadPriorityForScan();   // the game first, the scan with what is left
-                try { worker(index, failed); }
-                catch (...) {
-                    errors[index] = std::current_exception();
-                    failed.store(true, std::memory_order_relaxed);
-                }
-            });
+    auto run = [&](int index) {
+        try { worker(index, failed); }
+        catch (...) {
+            errors[index] = std::current_exception();
+            failed.store(true, std::memory_order_relaxed);
         }
-    } catch (...) {
-        failed.store(true, std::memory_order_relaxed);
-        throw;
+    };
+    // When the system refuses a thread (a limit on threads or on address
+    // space: each thread's allocator reserves memory of its own), the
+    // workers not started run here, one after another: a slower scan, not
+    // a failed one. A worker may own a fixed slice by its index.
+    int started = 0;
+    for (; started < count; ++started) {
+        try {
+            threads.emplace_back([&run, started] {
+                lowerThreadPriorityForScan();   // the game first, the scan with what is left
+                run(started);
+            });
+        } catch (const std::system_error&) {
+            break;
+        }
     }
+    for (int index = started; index < count; ++index) run(index);
     for (auto& thread : threads) thread.join();
     for (const auto& error : errors) if (error) rethrowScanFailure(error);
 }

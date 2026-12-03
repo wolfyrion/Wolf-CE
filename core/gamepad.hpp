@@ -60,6 +60,11 @@ private:
 /// every cheat off. Returns 0..9, or -1 for any other combination.
 int gamepadCheatSlot(const std::string& combo);
 bool gamepadAllOffCombo(const std::string& combo);
+/// Back with the right stick pressed in (R3): shows or hides the in-game
+/// overlay, for a Steam Deck in Game Mode where no keyboard is at hand.
+bool gamepadOverlayCombo(const std::string& combo);
+/// That combination as the overlay names it.
+inline constexpr const char* kGamepadOverlayLabel = "Back+R3";
 /// The combination for cheat slot 0..9 ("Back+A"), for labels.
 std::string gamepadCheatCombo(int slot);
 

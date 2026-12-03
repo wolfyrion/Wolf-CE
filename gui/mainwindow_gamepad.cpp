@@ -48,6 +48,10 @@ std::vector<int> MainWindow::gamepadCheatIds() const {
 
 void MainWindow::handleGamepadCombo(const QString& combo) {
     const std::string c = combo.toStdString();
+    if (GamepadControl::cheatsEnabled() && gamepadOverlayCombo(c) && inGameOverlayEnabled()) {
+        toggleOverlayHidden();
+        return;
+    }
     if (GamepadControl::cheatsEnabled() && (combo == "Back+RT" || combo == "Back+LT")) {
         // The table's presets, one forward or back.
         if (!applyNextPreset(combo == "Back+RT" ? 1 : -1)) statusBar()->showMessage(tr("This table has no presets"), 3000);

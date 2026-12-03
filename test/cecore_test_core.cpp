@@ -4447,8 +4447,10 @@ void test_gamepad() {
     const bool slots = ce::gamepadCheatSlot("Back+A") == 0 && ce::gamepadCheatSlot("Back+Up") == 4 &&
                        ce::gamepadCheatSlot("Back+RB") == 9 && ce::gamepadCheatSlot("A") == -1 &&
                        ce::gamepadCheatSlot("Back+LB+A") == -1 && ce::gamepadAllOffCombo("Back+Start") &&
-                       ce::gamepadCheatCombo(3) == "Back+Y" && ce::padButtonFromName("select") == ce::PadButton::Back;
-    printf("  cheat combinations (Back + button, Back+Start): %s\n", slots ? "OK" : "FAILED");
+                       ce::gamepadCheatCombo(3) == "Back+Y" && ce::padButtonFromName("select") == ce::PadButton::Back &&
+                       ce::gamepadOverlayCombo("Back+RStick") && !ce::gamepadOverlayCombo("RStick") &&
+                       ce::gamepadCheatSlot("Back+RStick") == -1;
+    printf("  cheat combinations (Back + button, Back+Start, Back+R3 for the overlay): %s\n", slots ? "OK" : "FAILED");
     char dir[] = "/tmp/wolfce_pad_XXXXXX";
     const bool empty = mkdtemp(dir) && ce::findGamepads(dir).empty() && ce::findGamepads("/nonexistent").empty();
     rmdir(dir);
@@ -7743,6 +7745,47 @@ void test_scan_thread_priority() {
     auto result = scanner.firstScan(self, config);
     const bool found = result.count() == 256 && result.address(0) == reinterpret_cast<uintptr_t>(markers);
     printf("  a scan with lowered workers still finds its value: %s\n", found ? "OK" : "FAILED");
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    // Under an address-space limit the system refuses most scan threads
+    // (each thread's allocator reserves memory of its own): the workers it
+    // refuses run on the calling thread, and the scan finds everything.
+    // In a child, so the limit stays there.
+    const pid_t child = fork();
+    if (child == 0) {
+        long vmKiB = 0;
+        if (FILE* status = std::fopen("/proc/self/status", "r")) {
+            char line[256];
+            while (std::fgets(line, sizeof line, status))
+                if (std::sscanf(line, "VmSize: %ld kB", &vmKiB) == 1) break;
+            std::fclose(status);
+        }
+        // 64 MiB to scan, so the scan wants all its threads, with a marker
+        // in each MiB; allocated before the limit.
+        const size_t bytes = size_t(64) << 20;
+        auto* area = static_cast<int32_t*>(mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        if (area == MAP_FAILED) _exit(2);
+        for (size_t i = 0; i < bytes / sizeof(int32_t); ++i) area[i] = 1;
+        for (size_t mib = 0; mib < 64; ++mib) area[(mib << 20) / sizeof(int32_t)] = 0x5CA9F00D;
+        const rlim_t limit = static_cast<rlim_t>(vmKiB + 64 * 1024 + 96 * 1024) * 1024;
+        const rlimit as{limit, limit};
+        if (vmKiB <= 0 || setrlimit(RLIMIT_AS, &as) != 0) _exit(2);
+        bool ok = false;
+        try {
+            LinuxProcessHandle me(getpid());
+            ce::MemoryScanner many(32);
+            ce::ScanConfig wide = config;
+            wide.startAddress = reinterpret_cast<uintptr_t>(area);
+            wide.stopAddress = wide.startAddress + bytes - 1;
+            auto limited = many.firstScan(me, wide);
+            ok = limited.count() == 64 && limited.address(0) == reinterpret_cast<uintptr_t>(area);
+        } catch (...) {}
+        _exit(ok ? 0 : 1);
+    }
+    int status = -1;
+    const bool limitedOk = child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    printf("  under an address-space limit the refused scan threads run on the caller: %s\n", limitedOk ? "OK" : "FAILED");
+#endif
 }
 
 void test_table_search_links() {

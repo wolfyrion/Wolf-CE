@@ -9,7 +9,7 @@
 #   WOLFCE_TRAINER_RUNNER  the release's trainer runner, installed as it is
 #                          (the same file the .deb and the AppImage carry)
 pkgname=wolf-ce
-pkgver=2.2.10
+pkgver=2.2.11
 pkgrel=1
 pkgdesc="Memory scanner, debugger and code injection tool for Linux, Wine, Proton and Steam games, compatible with Cheat Engine tables"
 arch=('x86_64')

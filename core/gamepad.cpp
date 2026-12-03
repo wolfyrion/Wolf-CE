@@ -136,6 +136,7 @@ int gamepadCheatSlot(const std::string& combo) {
 }
 
 bool gamepadAllOffCombo(const std::string& combo) { return combo == "Back+Start"; }
+bool gamepadOverlayCombo(const std::string& combo) { return combo == "Back+RStick"; }
 
 std::string gamepadCheatCombo(int slot) {
     return slot >= 0 && slot < 10 ? std::string("Back+") + kSlots[slot] : std::string();

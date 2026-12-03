@@ -10,6 +10,8 @@
 #include "gui/globalhotkeys.hpp"
 #include "platform/linux/game_detect.hpp"
 #include "gui/overlay.hpp"
+#include "gui/gamepad_control.hpp"
+#include "core/gamepad.hpp"
 #include <QFile>
 #include <QGuiApplication>
 #include <QRegularExpression>
@@ -28,6 +30,15 @@ namespace ce::gui {
 
 bool MainWindow::inGameOverlayEnabled() { return QSettings().value("overlay/inGame", false).toBool(); }
 void MainWindow::setInGameOverlayEnabled(bool on) { QSettings().setValue("overlay/inGame", on); }
+
+// The overlay's key, and Back+R3 on a controller: hidden completely and back.
+void MainWindow::toggleOverlayHidden() {
+    QSettings().setValue("overlay/collapsed", !QSettings().value("overlay/collapsed", false).toBool());
+    overlayTextWritten_.clear();
+    updateGameOverlay();
+    updateOverlayStatus();
+    if (currentPageId() == "game") rebuildGamePage();
+}
 
 // The layer library beside the program, or in ../lib or ../lib64.
 static QString findLayerLibrary(const QString& file) {
@@ -124,8 +135,11 @@ QString MainWindow::overlayTextNow() const {
     if (!favoriteCheats(currentTablePath_).isEmpty()) active.clear();
     // How to hide the box, as its last line (the message line when one shows).
     QString last = message;
+    // With the controller's cheats on (a Steam Deck in Game Mode has no
+    // keyboard at hand) the controller's combination is named.
     if (last.isEmpty() && inGameOverlayEnabled())
-        last = QStringLiteral("[%1] hide").arg(QSettings().value("overlay/toggleKey", cheatKey(0)).toString());
+        last = QStringLiteral("[%1] hide").arg(GamepadControl::cheatsEnabled() ? QString::fromLatin1(ce::kGamepadOverlayLabel)
+                                                                            : QSettings().value("overlay/toggleKey", cheatKey(0)).toString());
     return QString::fromStdString(
         composeOverlayText(currentProcessName_.toStdString(), active, last.toStdString(),
                            limit > hotkeys.size() ? limit - hotkeys.size() : 0, values, hotkeys));

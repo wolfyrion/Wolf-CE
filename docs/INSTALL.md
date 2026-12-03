@@ -10,6 +10,32 @@ downloads, each with its `.sha256`:
 | `wolf-ce-<version>-1-x86_64.pkg.tar.zst` | Arch Linux, CachyOS, EndeavourOS, Manjaro: `sudo pacman -U` it |
 | `wolfce_<version>_amd64.deb` | Ubuntu 24.04+, Debian 13, Linux Mint 22+: `sudo apt install ./` it |
 
+**Steam Deck.** Use the portable build; SteamOS's system is read-only,
+so nothing needs installing:
+
+1. In Desktop Mode, unpack `WolfCE-<version>-x86_64-portable.tar.gz` into
+   a folder of your own, for example `~/Applications/WolfCE`. Run
+   `ldd --version` in Konsole first: the portable build needs glibc 2.39
+   or newer.
+2. Steam, the game's Properties > Launch Options:
+   `/home/deck/Applications/WolfCE/wolf-ce --launch %command%`. Wolf CE
+   then starts the game as its child, so it can read it without any
+   permission setting, and attaches once the game has loaded.
+3. Once, in Desktop Mode: start the game from Steam, open its table in
+   Wolf CE (File > Open) and turn a cheat on. From then on Wolf CE loads
+   that table by itself whenever the game starts.
+4. In Game Mode Wolf CE shows its Steam Deck view by itself. Turn on
+   Settings > Gamepad (the cheats with the controller): hold the View
+   button and press A, B, X, Y, the D-pad or a bumper for cheat 1 to 10,
+   Start for all off, R3 (the right stick pressed in) to show or hide the
+   in-game overlay. With "Show my cheats inside the game" on, the overlay
+   is drawn into the game's picture (Vulkan games, and Windows games under
+   Proton through DXVK or VKD3D-Proton).
+
+Checked on 3 December 2026 with gamescope 3.17 (its Steam Deck display
+scripts) running `wolf-ce --launch` in a container: Wolf CE attached to the
+game and drew the overlay inside its frames. Not yet on a Steam Deck itself.
+
 **Portable build (any 64-bit Intel or AMD CPU).** Unpack
 `WolfCE-<version>-x86_64-portable.tar.gz` and run `./wolf-ce`, or run the
 AppImage. It needs a distribution with glibc 2.39 or newer (Ubuntu 24.04+,
@@ -45,6 +71,10 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 cmake --install build --prefix ~/.local    # adds Wolf CE to your app menu
 ```
+
+Wolf CE's regression suite passes alike on Linux 5.15 (Ubuntu 22.04),
+6.1 (Debian 12), 6.6 and 7.3 (checked on 3 December 2026), so an older
+kernel is no reason for it not to work.
 
 The packages to build with (Fedora, Debian and Ubuntu checked in fresh
 containers on 2 December 2026, Arch on the maintainer's PC):

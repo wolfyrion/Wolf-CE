@@ -210,6 +210,10 @@ QWidget* MainWindow::buildWolfHeader(QPushButton* openBtn) {
     statusDot_ = new QLabel;
     statusDot_->setObjectName("statusDot");
     chipRow->addWidget(statusDot_);
+    // The chip clicks the open button, so the header keeps it (hidden): it
+    // was left in the interim widget tree, which the window deletes after
+    // building the header, and a click on the chip then used freed memory.
+    openBtn->setParent(chip);
     openBtn->setVisible(false);
     chipRow->addWidget(processLabel_);
     chipRow->addWidget(processDetail_);

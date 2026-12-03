@@ -424,7 +424,8 @@ QWidget* SettingsDialog::buildGamepadPage() {
     QStringList slotLabels;
     for (int i = 0; i < 10; ++i) slotLabels << QStringLiteral("%1: %2").arg(i + 1).arg(QString::fromStdString(ce::gamepadCheatCombo(i)));
     form->addRow("", hint(tr("Cheats are the table's favorites (the stars), or its first cheats without favorites. %1. "
-                             "Back+Start turns every cheat off, Back+RT and Back+LT switch to the next or previous preset. "
+                             "Back+Start turns every cheat off, Back+RT and Back+LT switch to the next or previous preset, "
+                             "and Back with the right stick pressed in (R3) shows or hides the in-game overlay. "
                              "Works while the game has the focus.")
                               .arg(slotLabels.join(", "))));
     gamepadNavigateCheck_ = new QCheckBox(tr("Move around Wolf CE with the controller while its window is in front"));

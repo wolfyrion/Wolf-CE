@@ -25,6 +25,13 @@ The short list is in the [README](../README.md). This page keeps the long one.
 - **Cheat codes for more consoles:** Nintendo DS, PSP, PlayStation 2,
   GameCube, Wii and Dreamcast, and the cheat files of PCSX2, PPSSPP and
   Dolphin.
+- **More desktops and systems checked:** the cheat keys and the overlay on
+  KDE Plasma and Hyprland besides GNOME, X11 and Sway; building from
+  source on Fedora, Debian, Ubuntu, Arch and Alpine, with each system's
+  packages in [Installing Wolf CE](INSTALL.md).
+- **C++ classes in older native Linux games:** programs built without
+  PIE (Legend of Grimrock, Undertale's runner) and with packed
+  relocations show their classes too.
 
 ## What's new in 2.0
 
@@ -221,7 +228,9 @@ on. See [docs/OVERLAY.md](OVERLAY.md).
 Settings > Gamepad (off until you turn it on): hold Back (Select, View) and
 press A, B, X, Y, the D-pad or a bumper to toggle cheat 1 to 10 of the loaded
 table (its favorites, else its first cheats), Back+Start to turn them all
-off, and Back+RT or Back+LT for the next or previous preset. It works while the game has the focus, and the game still gets every
+off, Back+RT or Back+LT for the next or previous preset, and Back with the
+right stick pressed in (R3) to show or hide the in-game overlay, which then
+names that combination instead of a keyboard key. It works while the game has the focus, and the game still gets every
 button. With the second option the controller also moves around Wolf CE
 while its window is in front. Controllers are read from `/dev/input`, which
 desktops let the logged-in user read; on a Steam Deck keep Steam Input on.

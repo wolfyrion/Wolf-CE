@@ -1,3 +1,4 @@
+#include <system_error>
 #include <fstream>
 #include "scanner/pointer_scanner.hpp"
 #include "scanner/cuda_search.hpp"
@@ -402,8 +403,15 @@ PointerMap buildPointerMap(ProcessHandle& proc, const PointerScanConfig& config,
                                                   std::max<size_t>(1, windows.size()));
         std::vector<std::vector<PointerMap::Entry>> parts(threads);
         std::vector<std::thread> pool;
-        for (size_t t = 1; t < threads; ++t) pool.emplace_back(worker, std::ref(parts[t]), nullptr);
+        // A thread the system refuses (a thread or address-space limit):
+        // its part is read here instead, after the first.
+        size_t started = 1;
+        for (; started < threads; ++started) {
+            try { pool.emplace_back(worker, std::ref(parts[started]), nullptr); }
+            catch (const std::system_error&) { break; }
+        }
         worker(parts[0], nullptr);
+        for (size_t t = started; t < threads; ++t) worker(parts[t], nullptr);
         for (auto& thread : pool) thread.join();
         size_t total = 0;
         for (const auto& part : parts) total += part.size();

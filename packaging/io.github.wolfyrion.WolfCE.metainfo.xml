@@ -41,6 +41,14 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.11" date="2026-12-03">
+      <description>
+        <p>Steam Deck: with the controller's cheats on, Back with the right
+        stick pressed in shows or hides the in-game overlay, and the
+        overlay names that button instead of a keyboard key. Clicking the
+        game chip at the top of the window no longer crashes.</p>
+      </description>
+    </release>
     <release version="2.2.10" date="2026-12-02">
       <description>
         <p>A Lua state no longer leaves its lock held when it is closed,

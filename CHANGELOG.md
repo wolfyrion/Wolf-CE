@@ -3,6 +3,29 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.11: Steam Deck controls for the overlay, older kernels checked (2026-12-03)
+
+- Steam Deck: with the controller's cheats on (Settings > Gamepad), Back
+  with the right stick pressed in (R3) shows or hides the in-game
+  overlay, and the overlay names that combination instead of a keyboard
+  key a Deck in Game Mode does not have at hand. Checked under gamescope
+  (Game Mode's compositor) in a container: Wolf CE started as the launch
+  option attached to the game and drew the overlay in its frames.
+- `docs/INSTALL.md` has a Steam Deck section: the portable build, the
+  launch option, the table and the controller.
+- The regression suite gives the same results on Linux 5.15, 6.1, 6.6
+  and 7.3 (`tools/check-kernels.sh`, in emulated machines).
+- Clicking the game chip at the top of the main window ("Pick a
+  game...") could crash Wolf CE: the hidden open button it clicks was
+  freed with the window's interim widgets. The header keeps it now, and
+  the GUI smoke test checks that it does.
+- A value scan under an address-space limit (`ulimit -v`, 1 GiB) failed
+  with "Resource temporarily unavailable": each scan thread's allocator
+  reserves memory of its own and the system refused the threads. The
+  workers it refuses now run on the calling thread, and the pointer map
+  does the same, so the scan is slower there but complete. Checked
+  against a target with 2,000 threads and under an open-file limit of 64.
+
 ## v2.2.10: Alpine, and a Lua lock fix (2026-12-02)
 
 - Closing a Lua state (a table's Lua engine, a sandboxed condition) left

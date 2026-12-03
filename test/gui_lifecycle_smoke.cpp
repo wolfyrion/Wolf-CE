@@ -1784,8 +1784,14 @@ static bool mainWindowRuntimeChecks(pid_t first, pid_t second) {
                 simpleMode = before && simple && back;
                 if (!simpleMode) std::printf("simple mode: before=%d simple=%d back=%d key=%d hidden=%d\n", before, simple, back, keyKept, hiddenMenus());
             }
-            wolfShell = switched && palette && sidebar && docked && automation && simpleMode;
-            if (!wolfShell) std::printf("wolf shell: switched=%d palette=%d sidebar=%d docked=%d\n", switched, palette, sidebar, docked);
+            // The game chip clicks the header's hidden open button: it must
+            // live in the chip (it was freed with the interim widget tree,
+            // and a click on the chip crashed).
+            bool chipButton = false;
+            if (auto* chip = main.findChild<QFrame*>("processChip"))
+                chipButton = chip->findChild<QPushButton*>(QString(), Qt::FindDirectChildrenOnly) != nullptr;
+            wolfShell = switched && palette && sidebar && docked && automation && simpleMode && chipButton;
+            if (!wolfShell) std::printf("wolf shell: switched=%d palette=%d sidebar=%d docked=%d chip=%d\n", switched, palette, sidebar, docked, chipButton);
         }
 
         // CE gives a script's {$lua} blocks the running record as `memrec`, and

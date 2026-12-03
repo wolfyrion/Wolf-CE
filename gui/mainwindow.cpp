@@ -2659,13 +2659,7 @@ void MainWindow::rebuildValueHotkeys() {
     // The overlay's own key: hidden completely and back.
     if (inGameOverlayEnabled()) {
         const QKeySequence sequence(QSettings().value("overlay/toggleKey", cheatKey(0)).toString());
-        auto action = [this]() {
-            QSettings().setValue("overlay/collapsed", !QSettings().value("overlay/collapsed", false).toBool());
-            overlayTextWritten_.clear();
-            updateGameOverlay();
-            updateOverlayStatus();
-            if (currentPageId() == "game") rebuildGamePage();
-        };
+        auto action = [this]() { toggleOverlayHidden(); };
         if (!sequence.isEmpty()) {
             const int id = nextId++;
             pressActions_.insert(sequence.toString(QKeySequence::PortableText), action);

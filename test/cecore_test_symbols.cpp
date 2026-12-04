@@ -305,6 +305,40 @@ void test_pe_exports() {
             ce::unrealVersionOf({{"ProductName", "Myst"}, {"ProductVersion", "3.2.4(e11687-p29334)"}}).empty() &&
             ce::unrealVersionOf({{"ProductVersion", "++streams+ProjectW-release-CL-68322"}}).empty() &&
             ce::unrealVersionOf({}).empty();
+        // The fixed file version, for a licensee's build whose strings name its own stream.
+        auto fixed = [](uint16_t major, uint16_t minor, std::vector<std::pair<std::string, std::string>> strings = {}) {
+            ce::PEVersionInfo info;
+            info.hasFileVersion = true; info.major = major; info.minor = minor; info.release = 4;
+            info.strings = std::move(strings);
+            return ce::unrealVersionOfProgram(info);
+        };
+        const bool fileVersionOk =
+            fixed(5, 4, {{"ProductVersion", "++streams+ProjectW-release-CL-68322"}}) == "Unreal Engine 5.4" &&
+            fixed(4, 27, {{"ProductVersion", "Dev-CL-0"}}) == "Unreal Engine 4.27" &&
+            fixed(4, 22) == "Unreal Engine 4.22" &&
+            fixed(5, 9, {{"ProductVersion", "++UE5+Release-5.1-CL-0"}}) == "Unreal Engine 5.1" &&   // the strings first
+            fixed(1, 36).empty() && fixed(1, 5).empty() && fixed(4, 28).empty() && fixed(5, 10).empty() && fixed(6, 0).empty() &&
+            ce::unrealVersionOfProgram(ce::PEVersionInfo{}).empty();
+        // The build name as text in the program: ASCII, UTF-16 across a 4 MiB block's end, none, too large.
+        auto textFile = [&](const std::string& text, size_t at) {
+            std::string bytes(at + text.size() + 100, 'x');
+            bytes.replace(at, text.size(), text);
+            std::ofstream o(vp, std::ios::binary | std::ios::trunc); o.write(bytes.data(), (std::streamsize)bytes.size());
+        };
+        std::string wide;
+        for (char c : std::string("++UE4+Release-4.26-CL-0")) { wide += c; wide += '\0'; }
+        textFile("abc++UE4+Release-zz ++UE4+Release-4.18-CL-0", 1000);
+        const bool asciiOk = ce::unrealVersionInProgramText(vp.string()) == "Unreal Engine 4.18";
+        textFile(wide, (size_t(4) << 20) - 20);
+        const bool wideOk = ce::unrealVersionInProgramText(vp.string()) == "Unreal Engine 4.26" &&
+                            ce::unrealVersionInProgramText(vp.string(), 1000).empty();
+        textFile("Release-4.18 ++UE4+Release-", 10);
+        const bool noneOk = ce::unrealVersionInProgramText(vp.string()).empty() && ce::unrealVersionInProgramText("/no/such/file").empty();
+        fs::remove(vp, ec);
+        printf("  Unreal's build name as text in a program (ASCII, UTF-16 across blocks, none, too large): %s\n",
+               asciiOk && wideOk && noneOk ? "OK" : "FAILED");
+        printf("  a licensee's build: the engine version from the fixed file version, a game's own version not: %s\n",
+               fileVersionOk ? "OK" : "FAILED");
         printf("  reads the strings of a version resource: %s\n", readOk ? "OK" : "FAILED");
         printf("  a version resource with wrong lengths or offsets reads as none: %s\n", longOk && farOk ? "OK" : "FAILED");
         printf("  Unreal's version strings name the engine version, others do not: %s\n", namesOk ? "OK" : "FAILED");

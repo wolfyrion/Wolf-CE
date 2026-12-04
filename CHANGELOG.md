@@ -3,6 +3,16 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.14: more engines named in game profiles (2026-12-04)
+
+- Game profiles name the Unreal Engine version of more games: from the
+  program's file version, which Unreal fills with its own and a studio's
+  build keeps (Expedition 33 5.4, Myst 5.3, Lies of P 4.27), and from the
+  build name kept as text in the program (Ace Combat 7 4.18, Stellar Blade
+  4.26). Of the Unreal games checked, only Days Gone does not say.
+- Game profiles name Source (Portal), Source 2, Frostbite (Dead Space) and
+  Techland's Chrome Engine (Dying Light) by their engine files.
+
 ## v2.2.13: crash reports (2026-12-03)
 
 - Crash reports: if Wolf CE itself crashes, it saves a short report (the

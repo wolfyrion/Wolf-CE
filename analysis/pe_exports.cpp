@@ -472,4 +472,58 @@ std::string unrealVersionOf(const std::vector<std::pair<std::string, std::string
     return {};
 }
 
+std::string unrealVersionInProgramText(const std::string& path, uint64_t maxBytes) {
+    std::ifstream in;
+    uint64_t size = 0;
+    if (!openRegularFile(in, path, &size) || size > maxBytes) return {};
+    // Unreal keeps its build name ("++UE4+Release-4.18") in the program as
+    // text, in ASCII or UTF-16. Read in blocks that overlap by more than the
+    // longest text looked for, so none is cut at a block's end.
+    const std::string ascii[] = {"++UE4+Release-", "++UE5+Release-"};
+    auto wide = [](const std::string& text) { std::string w; for (char c : text) { w += c; w += '\0'; } return w; };
+    const std::string utf16[] = {wide(ascii[0]), wide(ascii[1])};
+    constexpr size_t kBlock = size_t(4) << 20, kOverlap = 64;
+    std::string block(kBlock + kOverlap, '\0');
+    size_t kept = 0;
+    while (in) {
+        in.read(block.data() + kept, static_cast<std::streamsize>(kBlock));
+        const size_t have = kept + static_cast<size_t>(in.gcount());
+        if (have == kept) break;
+        const std::string_view view(block.data(), have);
+        for (int i = 0; i < 2; ++i) {
+            for (const bool isWide : {false, true}) {
+                const std::string& needle = isWide ? utf16[i] : ascii[i];
+                for (size_t at = view.find(needle); at != std::string_view::npos && at + needle.size() + 12 <= have;
+                     at = view.find(needle, at + 1)) {
+                    std::string text = ascii[i];
+                    for (size_t j = at + needle.size(); j < have && text.size() < ascii[i].size() + 8; j += isWide ? 2 : 1) {
+                        const char c = view[j];
+                        if (!std::isdigit(static_cast<unsigned char>(c)) && c != '.') break;
+                        text += c;
+                    }
+                    if (text.size() == ascii[i].size()) continue;   // no number after this one
+                    if (std::string version = unrealVersionOf({{"ProductVersion", text}}); !version.empty()) return version;
+                }
+            }
+        }
+        const size_t carry = std::min(kOverlap, have);
+        std::memmove(block.data(), block.data() + have - carry, carry);
+        kept = carry;
+    }
+    return {};
+}
+
+std::string unrealVersionOfProgram(const PEVersionInfo& info) {
+    if (std::string named = unrealVersionOf(info.strings); !named.empty()) return named;
+    // Unreal's resource script fills the fixed file version with the engine's
+    // own (FILEVERSION ENGINE_MAJOR, ENGINE_MINOR, ENGINE_PATCH, 0), and a
+    // licensee's branch keeps it when its product version names the studio's
+    // stream instead (Expedition 33: 5.4.4.0 beside "++streams+ProjectW-...").
+    // A game that writes its own version there (Days Gone 1.36, Stellar Blade
+    // 1.5) is not an engine version: only 4.0 to 4.27 and 5.0 to 5.9 are.
+    if (info.hasFileVersion && ((info.major == 4 && info.minor <= 27) || (info.major == 5 && info.minor <= 9)))
+        return "Unreal Engine " + std::to_string(info.major) + "." + std::to_string(info.minor);
+    return {};
+}
+
 } // namespace ce

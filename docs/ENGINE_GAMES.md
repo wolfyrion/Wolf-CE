@@ -26,7 +26,14 @@ Open: Unity 6 releases after 6000.0, and Skul as a Mono game under Proton.
 ## Unreal Engine
 
 The version is the one the game's program names in its version resource
-(`wolfce-cli pe-info`), or the one the browser finds.
+(`wolfce-cli pe-info`), or the one the browser finds. Since 2.2.14 a game
+profile (`wolfce-cli game-profile <folder>`) also takes it from the
+resource's fixed file version, which Unreal fills with the engine's version
+and a licensee's build keeps when its strings name the studio's own stream
+(only 4.0 to 4.27 and 5.0 to 5.9 count: Days Gone's 1.36 and Stellar
+Blade's 1.5 are the games' own), and then from Unreal's build name kept as
+text in the program (`++UE4+Release-4.18`). On 4 December 2026 that named
+the engine of every Unreal game here but Days Gone.
 
 | Game | Unreal | Checked |
 |---|---|---|
@@ -37,17 +44,21 @@ The version is the one the game's program names in its version resource
 | The First Berserker: Khazan | 4.27 | not yet |
 | Witchfire | 4.27 | not yet |
 | Hogwarts Legacy | 4.27, modified | running (425,955 objects, Actor and Character properties) |
-| Stellar Blade | 4.26, by a string in its program | not yet |
+| Stellar Blade | 4.26, by its build name in the program (UTF-16) | not yet |
+| Lies of P | 4.27 (file version 4.27.2) | not yet |
+| Mortal Kombat 1 | 4.27 (file version) | online parts: not checked |
+| Ace Combat 7 | 4.18, by its build name in the program | not yet |
+| Myst | 5.3 (file version 5.3.2) | not yet: the library's only 5.3 game |
 | Black Myth: Wukong | 5.0 | running (200,047 objects, the player's controller and character) |
 | Lords of the Fallen | 5.1 | Easy Anti-Cheat: offline only; not yet |
 | Robocop: Rogue City | 5.2 | running, under Proton (2026-11-29): 170,269 objects, engine classes with their properties, the game's own classes (`/Script/Game.LootItem`...); the game kept running. Started through Aurora (Cheat Happens) it ends within two minutes on this PC, with or without Wolf CE |
 | Clair Obscur: Expedition 33 | 5.4 (file version 5.4.4) | running, under Proton (2026-11-29): 233,135 objects, engine classes with their properties, 117 game classes under `/Script/SandFall`; the game kept running |
 | Greedland | 5.5 | running, under Proton (2026-11-29): tables found without addresses in about a second, 62,764 objects, engine and game classes with their properties; the game kept running |
-| Lies of P, Myst, Days Gone, Ace Combat 7, Mortal Kombat 1 | not named in the program | not yet |
+| Days Gone | not named in the program (its file version is the game's, 1.36) | not yet |
 
 Open: a property's value read and written in an Unreal 5 game of 5.1 or
-later, a running game on 5.1, 5.3 and 5.4, and what 5.6 and 5.7 changed, for which
-the library has no game.
+later, a running game on 5.1 (Lords of the Fallen) and 5.3 (Myst), and what
+5.6 and 5.7 changed, for which the library has no game.
 
 ## Godot
 
@@ -76,7 +87,21 @@ A game profile (`wolfce-cli game-profile <folder>`, the Game Profiles
 window, the agent tool `game_profile`) names these engines from the class
 names: FromSoftware's by its `DLRF::` and `FD4::` classes, REDengine 3 by
 `CR4Game`, Creation Engine by `TESForm` and `PlayerCharacter`, id Tech by
-its `idDecl...` classes, Decima by `RTTIRefObject`.
+its `idDecl...` classes, Decima by `RTTIRefObject`. Since 2.2.14 it also
+names four by their engine files: Source (`bin/engine.so` or `engine.dll`:
+Portal), Source 2 (`engine2.dll`), Frostbite (`Data/layout.toc`: Dead Space
+2023) and Techland's Chrome Engine (`engine_x64_rwdi.dll`: Dying Light).
+
+Every C++ game's program read again on 4 December 2026 (`pe-classes`,
+the files only): the counts below were within 20 of these. Programs with
+few or no classes, so no engine by class names: Baldur's Gate 3 (98),
+Ghost of Tsushima (134), Bayonetta (14), Metro Exodus (12), The Witcher
+Enhanced Edition (31), Resident Evil HD Remaster (0); Assassin's Creed
+Odyssey (853), Far Cry Primal (1,044), Shadow of Mordor (623), God of War
+(1,636), Catherine Classic (1,836), Castlevania: Lords of Shadow (992),
+Nioh (2,354), Shadow of the Tomb Raider (3,251), The Evil Within (3,729) and
+Uncharted (4,157) are named "C++ (class names in the program)". Hades keeps
+its game in Lua scripts beside a small launcher: no engine is named.
 
 Read from the files on 2026-11-29 (no game was started):
 
@@ -141,5 +166,5 @@ Checked with the installed build of #437 on the running game (1 December
 2026, a save loaded): `red4 <pid> --class PlayerPuppet --own --objects`
 names 4 objects among 615 places that hold the class record's address,
 1 of them live, and reads `m_curInventoryWeight` 6.5 from its value
-holder. Open: the same list in the C++ class browser and the agents'
-tools.
+holder. Since 2.2.8 the C++ class browser and the agents' tools use
+the same list.

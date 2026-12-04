@@ -93,5 +93,15 @@ PEVersionInfo parsePEVersionInfo(const std::string& path);
 /// writes into a game's program ("++UE4+Release-4.27-CL-0", or product name
 /// "Unreal Engine" with version "5.2.0"); "" when they do not say.
 std::string unrealVersionOf(const std::vector<std::pair<std::string, std::string>>& versionStrings);
+/// The same from the whole resource: the strings first, then the fixed file
+/// version when it is one of Unreal's (4.0 to 4.27, 5.0 to 5.9), which
+/// Unreal writes there and licensee builds keep when their strings name the
+/// studio's own stream. Only call it on a program known to be Unreal's.
+std::string unrealVersionOfProgram(const PEVersionInfo& info);
+/// "Unreal Engine 4.18" from the build name Unreal keeps in a program as
+/// text ("++UE4+Release-4.18", ASCII or UTF-16), for a game whose version
+/// resource names only itself (Ace Combat 7, Stellar Blade). Reads the file
+/// in blocks; "" for a file over `maxBytes` or without that text.
+std::string unrealVersionInProgramText(const std::string& path, uint64_t maxBytes = uint64_t(1) << 30);
 
 } // namespace ce

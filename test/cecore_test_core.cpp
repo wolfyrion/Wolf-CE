@@ -5554,6 +5554,12 @@ void test_game_profiles() {
         file("NotUe/Game.exe"); file("NotUe/Data/Content/Paks/a.pak");
         // The Ruby-based RPG Makers, by their archive.
         file("Ruby/Game.exe"); file("Ruby/Game.rgss3a"); file("Ruby/Launcher.exe");
+        // Source, Source 2, Frostbite and the Chrome Engine by their engine files.
+        file("Portal/hl2_linux"); file("Portal/bin/engine.so"); file("Portal/portal/gameinfo.txt");
+        file("Dota/game/bin/win64/dota2.exe"); file("Dota/game/bin/win64/engine2.dll");
+        file("Space/Dead Space.exe"); file("Space/Data/layout.toc");
+        file("Dying/DyingLightGame.exe"); file("Dying/engine_x64_rwdi.dll");
+        file("NotSource/Game.exe"); file("NotSource/engine.dll");
         // Programs that come with a game and are not it.
         file("Extras/bg3.exe", 900); file("Extras/DriverVersionChecker.exe"); file("Extras/testapp2.exe");
         file("Extras/replication-server.exe"); file("Extras/Game Digital Artbook & Soundtrack.exe"); file("Extras/d3dconfig.exe");
@@ -5568,6 +5574,12 @@ void test_game_profiles() {
                              ce::gameFolderFacts((root / "NotUe").string()).engine.empty() &&
                              ce::gameFolderFacts((root / "Ruby").string()).engine == "RPG Maker VX Ace";
         printf("  Unreal in one program at the top, and RPG Maker VX Ace by its archive: %s\n", layouts ? "OK" : "FAILED");
+        const bool moreEngines = ce::gameFolderFacts((root / "Portal").string()).engine == "Source" &&
+                                 ce::gameFolderFacts((root / "Dota").string()).engine == "Source 2" &&
+                                 ce::gameFolderFacts((root / "Space").string()).engine == "Frostbite" &&
+                                 ce::gameFolderFacts((root / "Dying").string()).engine == "Chrome Engine" &&
+                                 ce::gameFolderFacts((root / "NotSource").string()).engine.empty();
+        printf("  Source, Source 2, Frostbite and the Chrome Engine by their engine files: %s\n", moreEngines ? "OK" : "FAILED");
         const auto lies = ce::gameFolderFacts((root / "Lies").string());
         const auto vamp = ce::gameFolderFacts((root / "Vamp").string());
         const auto elden = ce::gameFolderFacts((root / "ELDEN RING").string());

@@ -41,6 +41,12 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.14" date="2026-12-04">
+      <description>
+        <p>Game profiles name the Unreal Engine version of more games, and
+        recognise Source, Source 2, Frostbite and the Chrome Engine.</p>
+      </description>
+    </release>
     <release version="2.2.13" date="2026-12-03">
       <description>
         <p>If Wolf CE crashes, the next start offers a short report (the

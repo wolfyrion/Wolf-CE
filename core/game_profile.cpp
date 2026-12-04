@@ -425,6 +425,13 @@ GameFolderFacts gameFolderFacts(const std::string& folder) {
         else if (endsWith(low, ".rgss3a")) mark("rgss3");
         else if (endsWith(low, ".rgss2a")) mark("rgss2");
         else if (endsWith(low, ".rgssad")) mark("rgss1");
+        // Valve's Source keeps its engine beside the launcher in bin/, Source 2 in bin/<platform>/.
+        else if ((low == "engine.so" || low == "engine.dll") && lower(entry.path().parent_path().filename().string()) == "bin") mark("source");
+        else if (low == "engine2.dll" || low == "libengine2.so") mark("source2");
+        // Frostbite (Dead Space 2023, Battlefield) indexes its data in Data/layout.toc.
+        else if (low == "layout.toc" && lower(entry.path().parent_path().filename().string()) == "data") mark("frostbite");
+        // Techland's Chrome Engine (Dying Light) ships as engine_x64_rwdi.dll beside the game.
+        else if (low == "engine_x64_rwdi.dll") mark("chrome");
         else if (low == "monogame.framework.dll") mark("monogame");
         else if (low == "fna.dll") mark("fna");
         else if (endsWith(low, ".pck")) markers.push_back({"godot:" + low.substr(0, low.size() - 4), dir == "." ? "" : dir, depth});
@@ -484,20 +491,24 @@ GameFolderFacts gameFolderFacts(const std::string& folder) {
     // Godot exports the game as <name>.exe with <name>.pck beside it (other engines use .pck for sound).
     const bool godot = !programs.empty() && std::any_of(markers.begin(), markers.end(), [&](const Marker& m) {
         return m.what == "godot:" + lower(fs::path(programs.front().name).stem().string()) && m.dir == programs.front().dir; });
-    // Unreal writes its version into the program ("++UE5+Release-5.5-CL-..."); only that file is opened.
+    // Unreal writes its version into the program ("++UE5+Release-5.5-CL-...", or
+    // the file version of a licensee's build); only that file is opened.
     std::string unrealName = "Unreal Engine";
     if (unreal && !has("re")) {
         const auto& main = programs.front();
         const fs::path file = fs::path(folder) / main.dir / main.name;
-        if (const std::string version = unrealVersionOf(parsePEVersionStrings(file.string())); !version.empty())
+        if (const std::string version = unrealVersionOfProgram(parsePEVersionInfo(file.string())); !version.empty())
             unrealName = version;
+        else if (const std::string text = unrealVersionInProgramText(file.string()); !text.empty())
+            unrealName = text;
     }
     const bool red4 = std::any_of(markers.begin(), markers.end(), [](const Marker& m) { return m.what == "red4"; });
     facts.engine = has("re") ? "RE Engine" : unreal ? unrealName : red4 ? "REDengine 4" : has("il2cpp") ? "Unity (IL2CPP)"
                  : has("unity") ? "Unity (Mono)" : godot ? "Godot" : has("renpy") ? "Ren'Py"
                  : has("gamemaker") ? "GameMaker" : has("rpgmaker") ? "RPG Maker"
                  : has("rgss3") ? "RPG Maker VX Ace" : has("rgss2") ? "RPG Maker VX" : has("rgss1") ? "RPG Maker XP" : has("monogame") ? ".NET (MonoGame)"
-                 : has("fna") ? ".NET (FNA)" : has("love") ? "LÖVE" : "";
+                 : has("fna") ? ".NET (FNA)" : has("love") ? "LÖVE" : has("source2") ? "Source 2" : has("source") ? "Source"
+                 : has("frostbite") ? "Frostbite" : has("chrome") ? "Chrome Engine" : "";
     // No engine by its files: a C++ game may still name its classes in its
     // program (RTTI), and those names tell some engines apart. Only the main
     // program is read, and only when it is a Windows one of ordinary size.

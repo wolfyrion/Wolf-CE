@@ -1,6 +1,7 @@
 // A Windows game's executable or DLL (analysis/pe_exports): read from the
 // game's folder or from its memory, so untrusted. Headers, exports, imports,
-// base relocations and the version resource.
+// base relocations, the version resource and Unreal's build name in it
+// or in the program's text.
 #include "analysis/pe_exports.hpp"
 #include "fuzz/fuzz_util.hpp"
 
@@ -17,6 +18,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const auto version = ce::parsePEVersionStrings(file.path());
     for (const auto& [key, value] : version) total = total + key.size() + value.size();
     total = total + ce::unrealVersionOf(version).size();
+    total = total + ce::unrealVersionOfProgram(ce::parsePEVersionInfo(file.path())).size();
+    total = total + ce::unrealVersionInProgramText(file.path()).size();
     (void)ce::peExportRva(file.path(), "GetProcAddress");
     return 0;
 }

@@ -330,19 +330,30 @@ local function typed(get, set)
   }
 end
 
+-- A string list for Params (createStringList comes with the stream bindings).
+local function stringList()
+  if createStringList then return createStringList() end
+  return {}
+end
+
 function createSQLite3Connection(owner)
   local db, state = nil, {name = '', transaction = nil}
   local self
   local function connected() return db ~= nil end
+  -- The connection's events: BeforeConnect, AfterConnect, BeforeDisconnect
+  -- and AfterDisconnect, each function(sender) or nil.
+  local function fire(name) local f = rawget(self, name); if type(f) == 'function' then f(self) end end
   local function connect(on)
     if on and not db then
+      fire('BeforeConnect')
       local d, why = open(state.name)
       if not d then error('SQLite3Connection: ' .. tostring(why), 3) end
       db = d
-      if type(self.AfterConnect) == 'function' then self.AfterConnect(self) end
+      fire('AfterConnect')
     elseif not on and db then
+      fire('BeforeDisconnect')
       close(db); db = nil
-      if type(self.AfterDisconnect) == 'function' then self.AfterDisconnect(self) end
+      fire('AfterDisconnect')
     end
   end
   local function run(sql, params)
@@ -383,6 +394,9 @@ function createSQLite3Connection(owner)
     getTransactionCount = function() return state.transaction and 1 or 0 end,
   }, methods)
   self.LoginPrompt, self.KeepConnection = false, true
+  -- Kept as set: SQLite opens a file and asks for no login or host.
+  self.UserName, self.Password, self.HostName, self.CharSet, self.Options = '', '', '', '', ''
+  self.Params = stringList()
   return self
 end
 
@@ -414,6 +428,7 @@ function createSQLTransaction(owner)
     getDataBase = function() return state.connection end, setDataBase = function(c) state.connection = c end,
   }, methods)
   self.Action, self.Options = 'caCommit', ''
+  self.Params = stringList()
   return self
 end
 
@@ -515,9 +530,52 @@ function createSQLQuery(owner)
       return false
     end,
     destroy = function() state.rows = {} end,
+    -- The find methods move and say whether they could (Found as well).
+    findFirst = function() state.found = #state.rows > 0; move(1); return state.found end,
+    findLast = function() state.found = #state.rows > 0; move(#state.rows); return state.found end,
+    findNext = function() state.found = state.pos < #state.rows; if state.found then move(state.pos + 1) end return state.found end,
+    findPrior = function() state.found = state.pos > 1 and #state.rows > 0; if state.found then move(state.pos - 1) end return state.found end,
+    -- lookup(keyField, keyValue, resultField): the result field's value in
+    -- the first row whose key matches, without moving.
+    lookup = function(_, key, wanted, result)
+      local k, r = indexOf(key), indexOf(result)
+      if not k or not r then return nil end
+      for _, row in ipairs(state.rows) do
+        local v = value(row[k])
+        if v == wanted or (v ~= nil and tostring(v) == tostring(wanted)) then return value(row[r]) end
+      end
+      return nil
+    end,
+    -- Rows here are what the query returned: they are changed with SQL
+    -- (INSERT, UPDATE, DELETE and execSQL), not in place, so the editing
+    -- methods say so; CanModify is false.
+    insert = function() error('SQLQuery: rows are read only here; run an INSERT with execSQL', 2) end,
+    append = function() error('SQLQuery: rows are read only here; run an INSERT with execSQL', 2) end,
+    appendRecord = function() error('SQLQuery: rows are read only here; run an INSERT with execSQL', 2) end,
+    post = function() error('SQLQuery: rows are read only here; run an UPDATE with execSQL', 2) end,
+    clearFields = function() error('SQLQuery: rows are read only here; run an UPDATE with execSQL', 2) end,
+    cancel = function() end, checkBrowseMode = function() end,
+    updateCursorPos = function() end, updateRecord = function() end,
+    controlsDisabled = function() return false end,
+    applyUpdates = function() end, cancelUpdates = function() end,
+    createDataset = function() error('SQLQuery: create a table with execSQL (CREATE TABLE)', 2) end,
+    saveToFile = function() return false, 'not available in Wolf CE: the data is in the SQLite file' end,
+    loadFromFile = function() return false, 'not available in Wolf CE: the data is in the SQLite file' end,
+    saveToStream = function() return false, 'not available in Wolf CE: the data is in the SQLite file' end,
+    loadFromStream = function() return false, 'not available in Wolf CE: the data is in the SQLite file' end,
   }
   methods.Destroy = methods.destroy
   self = object({
+    getFound = function() return state.found == true end,
+    getCanModify = function() return false end, getModified = function() return false end,
+    getIsUniDirectional = function() return false end, getChangeCount = function() return 0 end,
+    -- CE's statement kind, from the SQL's first word.
+    getStatementType = function()
+      local word = (state.sql:match('^%s*(%a+)') or ''):lower()
+      local kinds = {select = 'stSelect', insert = 'stInsert', update = 'stUpdate', delete = 'stDelete', create = 'stDDL',
+                     drop = 'stDDL', alter = 'stDDL', begin = 'stStartTrans', commit = 'stCommit', rollback = 'stRollback'}
+      return kinds[word] or 'stUnknown'
+    end,
     getSQL = function() return state.sql end, setSQL = setSQL,
     getSQLConnection = function() return state.connection end, setSQLConnection = function(c) state.connection = c end,
     getDatabase = function() return state.connection end, setDatabase = function(c) state.connection = c end,
@@ -540,6 +598,16 @@ function createSQLQuery(owner)
         if k == 'Count' then return #state.paramNames end
         if k == 'Items' then return setmetatable({}, {__index = function(_, i) local n = state.paramNames[i + 1]; return n and param(n) end}) end
         if k == 'paramByName' or k == 'ParamByName' then return function(_, n) return param(n) end end
+        -- AddParam(param): a parameter by the given one's name and value.
+        if k == 'AddParam' or k == 'addParam' then
+          return function(_, p)
+            local name = type(p) == 'string' and p or p and p.Name
+            if not name or name == '' then error('Params.AddParam: the parameter needs a Name', 2) end
+            if not state.params[name] then state.params[name] = {value = nil}; state.paramNames[#state.paramNames + 1] = name end
+            if type(p) ~= 'string' and p.Value ~= nil then state.params[name].value = p.Value end
+            return param(name)
+          end
+        end
         if math.type(k) == 'integer' then local n = state.paramNames[k + 1]; return n and param(n) end
       end})
     end,
@@ -547,6 +615,12 @@ function createSQLQuery(owner)
     getPrepared = function() return true end,
   }, methods)
   self.ParamCheck, self.ParseSQL, self.ReadOnly, self.Options = true, true, false, ''
+  -- Kept as set (Filter is not applied to the rows: narrow them with WHERE).
+  self.Filter, self.Filtered, self.FilterOptions = '', false, ''
+  self.AutoCalcFields, self.BlockReadSize, self.DefaultFields = true, 0, true
+  self.FileName, self.IndexName, self.MaxIndexesCount, self.PacketRecords, self.UniDirectional = '', '', 2, 10, false
+  self.InsertSQL, self.UpdateSQL, self.DeleteSQL, self.RefreshSQL = '', '', '', ''
+  self.SchemaType, self.UpdateMode, self.UsePrimaryKeyAsKey = 'stNoSchema', 'upWhereKeyOnly', true
   return self
 end
 )lua";

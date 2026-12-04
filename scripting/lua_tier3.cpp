@@ -56,8 +56,9 @@ local function newDisassembler()
       local ok, text = pcall(f, address, ldd)
       if ok and type(text) == "string" then d.LastDisassembleData = ldd; return text end
     end
-    local text, size = disassemble(address)
-    if not text then d.LastDisassembleData = ldd; return hex(address) .. " - ?? - ??" end
+    local line, size = disassemble(address)
+    if not line then d.LastDisassembleData = ldd; return hex(address) .. " - ?? - ??" end
+    local _, _, text = splitDisassembledString(line)
     local bytes = readBytes(address, size or 1, true) or {}
     local hexBytes = {}
     for i, v in ipairs(bytes) do hexBytes[i] = string.format("%02x", v) end
@@ -406,7 +407,8 @@ function getCEServerInterface()
   local i = {Option = {}}
   i.getOptionList = function() return {} end
   i.getCurrentPath = function() return getCEServerPath and getCEServerPath() or nil end
-  for _, name in ipairs({"setCurrentPath", "enumFiles", "createDir", "deleteFile", "getFilePermission", "setFilePermission"}) do
+  for _, name in ipairs({"setCurrentPath", "enumFiles", "createDir", "deleteFile", "getFilePermission", "setFilePermission",
+                         "getFile", "getFilePart", "putFile", "getLoadModuleError"}) do
     i[name] = function() return nil, why end
   end
   return setmetatable(i, {__index = function(_, k)
@@ -698,11 +700,8 @@ function addSnapshotAsComment(script, address, radius)
   local function line(a)
     local size = getInstructionSize(a)
     if not size or size <= 0 then return nil, 0 end
-    local text = disassemble(a)
-    local bytes = readBytes(a, size, true) or {}
-    local hexBytes = {}
-    for i = 1, #bytes do hexBytes[i] = string.format("%02X", bytes[i]) end
-    return string.format("%s: %-20s - %s", getNameFromAddress(a), table.concat(hexBytes, " "), tostring(text)), size
+    local _, hexBytes, text = splitDisassembledString(disassemble(a))
+    return string.format("%s: %-20s - %s", getNameFromAddress(a), hexBytes, tostring(text)), size
   end
   local first = address
   for _ = 1, radius do

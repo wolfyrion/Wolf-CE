@@ -1312,7 +1312,8 @@ int l_al__index(lua_State* L) {
     }
     if (isAddressListLook(key)) {
         pushAddressListLook(L);
-        lua_getfield(L, -1, key);
+        // Unset: clDefault, the colour the theme gives (CE answers its own default).
+        if (lua_getfield(L, -1, key) == LUA_TNIL) { lua_pop(L, 1); lua_pushinteger(L, 0x20000000); }
         return 1;
     }
     // The rest of a control's members (PopupMenu, Canvas, Width, Font...),

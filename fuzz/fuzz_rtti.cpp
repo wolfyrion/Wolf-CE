@@ -80,6 +80,15 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         for (const auto& pointer : ce::findStaticPointersTo(process, {{kBase, kBase + size}}, objects, 8))
             if (pointer.address < kBase || pointer.address - kBase >= size ||
                 std::find(objects.begin(), objects.end(), pointer.object) == objects.end()) __builtin_trap();
+        // One step through a holder: the place lies in the image, the object
+        // is one of those asked for, the offset within reach.
+        std::vector<uintptr_t> targets = objects;
+        targets.push_back(object);
+        for (const auto& path : ce::findOneStepPathsTo(process, {{kBase, kBase + size}}, targets, 8, 0x100)) {
+            if (path.base.address < kBase || path.base.address - kBase >= size || path.offset > 0x100 ||
+                std::find(targets.begin(), targets.end(), path.object) == targets.end()) __builtin_trap();
+            (void)ce::rttiPathText(path);
+        }
     }
     // The input as a Windows program file: its sections laid out, then listed.
     std::string error;

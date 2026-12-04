@@ -2092,6 +2092,7 @@ void test_lua_memrec() {
     )");
 
     run("AddressList look properties are kept, Control[0] takes them", R"(
+        assert(AddressList.ExpandSignColor == 0x20000000, "an unset colour is clDefault")
         AddressList.CheckboxColor = 0x00ff00
         assert(AddressList.CheckboxColor == 0x00ff00)
         AddressList.Control[0].BackgroundColor = 0x202020
@@ -3749,6 +3750,54 @@ void test_rtti_reader() {
                                ce::findStaticPointersTo(named, {}, {heap}).empty() &&
                                ce::findStaticPointersTo(named, {{image, image + withPointer.size()}}, {heap}, 0).empty();
         printf("  the place in the program that points to an object is found, by module and offset: %s\n", staticsOk ? "OK" : "FAILED");
+        g_test_failures += staticsOk ? 0 : 1;
+
+        // No place in the program points to the object, but to a manager
+        // that keeps its address at +0x48 (The Witcher 3 and Doom keep their
+        // player that way): one step through the manager, "[game.exe+4820]+48",
+        // named by the manager's class (a PlayerIns-classed holder here).
+        {
+            const uintptr_t manager = 0x300000;
+            std::vector<uint8_t> managerBytes(0x100, 0);
+            put64(managerBytes, 0x00, elf + 0x410);      // the manager has a class (the Itanium one)
+            put64(managerBytes, 0x48, heap);             // and holds the PlayerIns
+            std::vector<uint8_t> program = pe;
+            put64(program, 0x4820, manager);             // game.exe+4820 -> the manager
+            FakeProcessHandle held({region(image, program), region(elf, so),
+                                    FakeProcessHandle::Segment{{heap, objects.size(), MemProt::ReadWrite, MemType::Private, MemState::Committed, ""}, objects},
+                                    FakeProcessHandle::Segment{{manager, managerBytes.size(), MemProt::ReadWrite, MemType::Private, MemState::Committed, ""}, managerBytes}},
+                                   {ModuleInfo{image, program.size(), "game.exe", "/games/game.exe"}});
+            const std::vector<std::pair<uintptr_t, uintptr_t>> ranges = {{image, image + program.size()}};
+            const auto paths = ce::findOneStepPathsTo(held, ranges, {heap});
+            const bool pathOk = !paths.empty() && paths[0].object == heap && paths[0].offset == 0x48 &&
+                                paths[0].base.object == manager && paths[0].base.module == "game.exe" && paths[0].base.offset == 0x4820 &&
+                                paths[0].holderClass == "CS::PlayerIns" && ce::rttiPathText(paths[0]) == "[game.exe+4820]+48" &&
+                                ce::findOneStepPathsTo(held, ranges, {}).empty() && ce::findOneStepPathsTo(held, {}, {heap}).empty() &&
+                                ce::findOneStepPathsTo(held, ranges, {heap}, 0).empty() &&
+                                ce::findOneStepPathsTo(held, ranges, {heap}, 8, 0x40).empty();   // +48 is past a 0x40 reach
+            printf("  an object the program reaches through a holder gets a one-step path, [game.exe+4820]+48: %s\n", pathOk ? "OK" : "FAILED");
+            if (!pathOk) for (const auto& p : paths) printf("    %s object=%lx holder=%s\n", ce::rttiPathText(p).c_str(), (unsigned long)p.object, p.holderClass.c_str());
+            g_test_failures += pathOk ? 0 : 1;
+            // The class's objects carry it when no direct pointer exists, and
+            // a direct pointer leaves it out (the cheaper answer is enough).
+            ce::RttiClass player;
+            player.name = "CS::PlayerIns"; player.vtable = image + 0x4008;
+            const ce::RttiObjectSet viaHolder = ce::rttiObjectsOfClass(held, {player}, player, ranges);
+            std::vector<uint8_t> direct = program;
+            put64(direct, 0x4830, heap);
+            FakeProcessHandle pointed({region(image, direct), region(elf, so),
+                                       FakeProcessHandle::Segment{{heap, objects.size(), MemProt::ReadWrite, MemType::Private, MemState::Committed, ""}, objects},
+                                       FakeProcessHandle::Segment{{manager, managerBytes.size(), MemProt::ReadWrite, MemType::Private, MemState::Committed, ""}, managerBytes}},
+                                      {ModuleInfo{image, direct.size(), "game.exe", "/games/game.exe"}});
+            const ce::RttiObjectSet withDirect = ce::rttiObjectsOfClass(pointed, {player}, player, ranges);
+            const bool setOk = viaHolder.statics.empty() && !viaHolder.paths.empty() && viaHolder.objects.size() == 1 &&
+                               viaHolder.objects[0] == heap && viaHolder.paths[0].object == heap &&
+                               !withDirect.statics.empty() && withDirect.paths.empty();
+            printf("  a class's objects come with the one-step path only when the program points to none directly: %s\n", setOk ? "OK" : "FAILED");
+            if (!setOk) printf("    via: statics=%zu paths=%zu objects=%zu; direct: statics=%zu paths=%zu\n", viaHolder.statics.size(),
+                               viaHolder.paths.size(), viaHolder.objects.size(), withDirect.statics.size(), withDirect.paths.size());
+            g_test_failures += setOk ? 0 : 1;
+        }
     }
 
     // MSVC x86 (a 32-bit game): signature 0 and plain pointers; the

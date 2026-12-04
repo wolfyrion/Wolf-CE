@@ -156,10 +156,23 @@ int l_disassemble(lua_State* L) {
     auto insns = dis.disassemble(addr, {buf, *r}, 1);
     if (insns.empty()) { lua_pushnil(L); return 1; }
 
-    lua_pushstring(L, (insns[0].mnemonic + " " + insns[0].operands).c_str());
-    lua_pushinteger(L, insns[0].size);
-    lua_pushinteger(L, (lua_Integer)insns[0].ripTarget);
-    return 3; // returns instruction_text, size, ripTarget (0 if not RIP-relative)
+    // CE's form, "address - bytes - opcode" (splitDisassembledString takes it
+    // apart), then the size and the RIP-relative target (0 without one).
+    const auto& in = insns[0];
+    std::string text;
+    char piece[32];
+    std::snprintf(piece, sizeof(piece), p->is64bit() ? "%016llX - " : "%08llX - ", static_cast<unsigned long long>(addr));
+    text = piece;
+    for (size_t i = 0; i < in.size && i < *r; ++i) {
+        std::snprintf(piece, sizeof(piece), i ? " %02X" : "%02X", buf[i]);
+        text += piece;
+    }
+    text += " - " + in.mnemonic;
+    if (!in.operands.empty()) text += " " + in.operands;
+    lua_pushstring(L, text.c_str());
+    lua_pushinteger(L, in.size);
+    lua_pushinteger(L, (lua_Integer)in.ripTarget);
+    return 3;
 }
 
 // disassembleRange(address [, count=16]) -> { {address, size, text, ripTarget}, ...}

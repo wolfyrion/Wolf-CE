@@ -2224,6 +2224,9 @@ static int cmd_rtti(const char* target, int argc, char** argv) {
                         base = "[" + pointer.module + text + "]";
                         break;
                     }
+                if (base.empty())
+                    for (const auto& path : set.paths)
+                        if (path.object == hit.object) { base = "[" + rttiPathText(path) + "]"; break; }
                 if (base.empty()) { char text[32]; snprintf(text, sizeof text, "0x%lx", (unsigned long)hit.object); base = text; }
                 char path[160];
                 if (hit.inner) snprintf(path, sizeof path, "[%s+%X]+%X", base.c_str(), hit.offset, hit.innerOffset);
@@ -2269,9 +2272,19 @@ static int cmd_rtti(const char* target, int argc, char** argv) {
                 else printf("%s%s+%lX", shown ? ", " : "   <- ", pointer.module.c_str(), (unsigned long)pointer.offset);
                 ++shown;
             }
+            // No direct pointer: one step through a holder the program points to.
+            for (const auto& path : set.paths) {
+                if (path.object != object || shown >= 4) continue;
+                printf("%s%s", shown ? ", " : "   <- ", rttiPathText(path).c_str());
+                if (!path.holderClass.empty()) printf(" (in its %s)", path.holderClass.c_str());
+                ++shown;
+            }
             printf("\n");
         }
         if (!statics.empty()) printf("(\"<-\": a place in the program that holds the object's address; it stays the same when the game restarts)\n");
+        else if (!set.paths.empty())
+            printf("(\"<-\": no place in the program holds the address itself; [place]+offset reads it from an object the program points to,"
+                   " which stays right after a restart while the game keeps the same layout)\n");
         printf("(%zu object%s%s)\n", objects.size(), objects.size() == 1 ? "" : "s",
                objects.size() >= most ? ", more may exist: --limit <count>" : "");
         return objects.empty() ? 1 : 0;

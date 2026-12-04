@@ -313,6 +313,7 @@ public:
     void stopProcessWatch();
     quint64 processWatch_ = 0;   // the current watch; a hit from an older one is stale
     ce::LuaEngine& luaEngineForTest() { return luaEngine_; }
+    pid_t currentPidForTest() const { return currentPid_; }
     bool loadTableForTest(const ce::CheatTable& table) { return loadCheatTableModel(table); }
     /// Table > Check Table Compatibility: the report for a table file, and its window.
     QString tableCheckReport(const QString& path);

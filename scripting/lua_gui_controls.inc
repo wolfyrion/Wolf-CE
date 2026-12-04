@@ -735,6 +735,25 @@ int l_ctl_tabRect(lua_State* L) {
     return 1;
 }
 
+// SynEdit (CE's code editor): undo and redo, and MarkTextAsSaved, which
+// keeps the text and forgets that it was changed.
+int l_syn_undo(lua_State* L) {
+    if (auto* m = qobject_cast<QPlainTextEdit*>(liveWidget(L, 1))) m->undo();
+    return 0;
+}
+int l_syn_redo(lua_State* L) {
+    if (auto* m = qobject_cast<QPlainTextEdit*>(liveWidget(L, 1))) m->redo();
+    return 0;
+}
+int l_syn_clearUndo(lua_State* L) {
+    if (auto* m = qobject_cast<QPlainTextEdit*>(liveWidget(L, 1))) m->document()->clearUndoRedoStacks();
+    return 0;
+}
+int l_syn_markSaved(lua_State* L) {
+    if (auto* m = qobject_cast<QPlainTextEdit*>(liveWidget(L, 1))) m->document()->setModified(false);
+    return 0;
+}
+
 } // namespace
 
 // Members read here: >= 0 when `key` is one of them (values pushed).
@@ -742,6 +761,27 @@ static int controlMemberIndex(lua_State* L, QWidget* w, const char* key) {
     if (isFilterEvent(key) || isPlainDblClick(w, key)) { pushEvent(L, w, key); return 1; }
     if (!strcmp(key, "onChange")) { pushStoredCallback(L, w, changeCallbacks); return 1; }
 
+    if (auto* syn = dynamic_cast<ce::gui::CodeEditor*>(w); syn && w->property("ceSynEdit").isValid()) {
+        if (!strcmp(key, "CanPaste")) { lua_pushboolean(L, syn->canPaste()); return 1; }
+        if (!strcmp(key, "CanUndo")) { lua_pushboolean(L, syn->document()->isUndoAvailable()); return 1; }
+        if (!strcmp(key, "CanRedo")) { lua_pushboolean(L, syn->document()->isRedoAvailable()); return 1; }
+        if (!strcmp(key, "CharWidth")) { lua_pushinteger(L, syn->fontMetrics().horizontalAdvance(QLatin1Char('M'))); return 1; }
+        if (!strcmp(key, "LineHeight")) { lua_pushinteger(L, syn->fontMetrics().lineSpacing()); return 1; }
+        if (!strcmp(key, "ReadOnly")) { lua_pushboolean(L, syn->isReadOnly()); return 1; }
+        if (!strcmp(key, "SelEnd")) { lua_pushinteger(L, selectionStart(w) + selectionLength(w)); return 1; }
+        if (!strcmp(key, "Gutter")) {   // CE's Gutter: its width, shown always here
+            lua_createtable(L, 0, 2);
+            lua_pushinteger(L, syn->gutterWidth()); lua_setfield(L, -2, "Width");
+            lua_pushboolean(L, true); lua_setfield(L, -2, "Visible");
+            return 1;
+        }
+        static const struct { const char* name; lua_CFunction f; } synMethods[] = {
+            {"CopyToClipboard", l_ctl_copy}, {"CutToClipboard", l_ctl_cut}, {"PasteFromClipboard", l_ctl_paste},
+            {"SelectAll", l_ctl_selectAll}, {"ClearSelection", l_ctl_clearSelection}, {"Undo", l_syn_undo},
+            {"Redo", l_syn_redo}, {"ClearUndo", l_syn_clearUndo}, {"MarkTextAsSaved", l_syn_markSaved}};
+        for (const auto& m : synMethods)
+            if (!strcmp(key, m.name)) return widgetMethod(L, m.f);
+    }
     if (isTextControl(w)) {
         if (!strcmp(key, "SelStart")) { lua_pushinteger(L, selectionStart(w)); return 1; }
         if (!strcmp(key, "SelLength")) { lua_pushinteger(L, selectionLength(w)); return 1; }
@@ -897,6 +937,14 @@ static bool controlMemberNewIndex(lua_State* L, QWidget* w, const char* key) {
     if (isFilterEvent(key) || isPlainDblClick(w, key)) {
         setFilterEvent(L, w, key);
         return true;
+    }
+    if (auto* syn = dynamic_cast<ce::gui::CodeEditor*>(w); syn && w->property("ceSynEdit").isValid()) {
+        if (!strcmp(key, "ReadOnly")) { syn->setReadOnly(lua_toboolean(L, 3)); return true; }
+        if (!strcmp(key, "SelEnd")) {
+            const int end = static_cast<int>(luaL_checkinteger(L, 3)), start = selectionStart(w);
+            selectRange(w, std::min(start, end), std::abs(end - start));
+            return true;
+        }
     }
     if (isTextControl(w)) {
         if (!strcmp(key, "SelStart")) {

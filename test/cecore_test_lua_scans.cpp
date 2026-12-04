@@ -784,7 +784,12 @@ void test_lua_more_ce_functions() {
             "assert(findTableFile('Old.lua') ~= nil, 'the others stay')\n"
             "assert(not pcall(createTableFile, '/no/such/file', '/no/such/file'), 'unreadable')\n"
             "findTableFile('notes.txt').delete()\n"
-            "assert(findTableFile('notes.txt') == nil, 'deleted')\n");
+            "assert(findTableFile('notes.txt') == nil, 'deleted')\n"
+            "local temp = createTableFile('temp.txt') temp.Stream.writeString('x')\n"
+            "assert(temp.DoNotSave == false, 'saved by default') temp.DoNotSave = true\n"
+            "assert(temp.DoNotSave and findTableFile('temp.txt') == nil and temp.Stream.Size == 1, 'DoNotSave takes it out')\n"
+            "temp.DoNotSave = false assert(findTableFile('temp.txt').Stream.Size == 1, 'and back with its bytes')\n"
+            "temp.DoNotSave = true\n");
         const auto sections = filesLua.changedTableSections();
         if (files.empty() && (!unchanged || !sections)) files = "the change is not marked for saving";
         if (files.empty()) {
@@ -4165,6 +4170,10 @@ void test_lua_review_fixes() {
                 local ldd = d.getLastDisassembleData()
                 r[#r+1] = b == "48 89 e5" and op:find("mov") ~= nil and ldd.opcode == "mov" and #ldd.bytes == 3
                 local ret = d:disassemble(addr + 3) r[#r+1] = d.getLastDisassembleData().isRet == true
+                -- The global disassemble() answers in CE's form too, then the size.
+                local line, size = disassemble(addr)
+                local ga, gb, gop = splitDisassembledString(line)
+                r[#r+1] = tonumber(ga, 16) == addr and gb == "48 89 E5" and gop:find("^mov") ~= nil and size == 3
                 local id = registerGlobalDisassembleOverride(function(address) if address == addr then return "custom" end end)
                 r[#r+1] = getDefaultDisassembler().disassemble(addr) == "custom"
                 unregisterGlobalDisassembleOverride(id)
@@ -5333,7 +5342,7 @@ local ok = {}
 local r = createRegion(); r.addRectangle(0, 0, 10, 10); r.addPolygon({{20,0},{30,0},{20,10}})
 ok.region = r.containsPoint(5, 5) and r.containsPoint(21, 2) and not r.containsPoint(15, 15) and r:containsPoint(5,5)
 ok.binutil = registerBinUtil({Name = "arm", Architecture = "arm"}) == 1 and #getRegisteredBinUtils() == 1 and not pcall(registerBinUtil, {Name = "x"})
-local s = getCEServerInterface(); ok.server = s.connected == false and type(s.getOptionList()) == "table" and select(2, s.enumFiles()) ~= nil
+local s = getCEServerInterface(); ok.server = s.connected == false and type(s.getOptionList()) == "table" and select(2, s.enumFiles()) ~= nil and select(2, s.getFile("/x")) ~= nil
 ok.codefilter = getCodeFilter().Count == 0 and getCodeFilter().isInList(0x1000) == false
 local h = getHotkeyHandlerThread(); h.state = 2; ok.hotkeys = hotkeyHandlerState() == 2 and not pcall(function() h.state = 7 end); h.state = 0
 myGlobal = 5; local oldPrint = print; print = function() end

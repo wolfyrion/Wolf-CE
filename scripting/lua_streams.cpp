@@ -999,6 +999,42 @@ static int l_tableFileSaveToFile(lua_State* L) {
     return 1;
 }
 
+// TableFile.DoNotSave: true takes the file out of the table's next save (it
+// stays readable through this object); false puts the stream's bytes back.
+static int l_tableFileIndex(lua_State* L) {
+    if (lua_type(L, 2) == LUA_TSTRING && !strcmp(lua_tostring(L, 2), "DoNotSave")) {
+        lua_getfield(L, 1, "wolfceDoNotSave");
+        lua_pushboolean(L, lua_toboolean(L, -1));
+        return 1;
+    }
+    lua_pushnil(L);
+    return 1;
+}
+static int l_tableFileNewIndex(lua_State* L) {
+    if (lua_type(L, 2) != LUA_TSTRING || strcmp(lua_tostring(L, 2), "DoNotSave") != 0) {
+        lua_rawset(L, 1);
+        return 0;
+    }
+    const bool skip = lua_toboolean(L, 3);
+    lua_getfield(L, 1, "Name");
+    lua_getfield(L, 1, "Stream");
+    std::optional<std::string> data;
+    if (!skip) {
+        auto* stream = static_cast<LuaStream*>(luaL_testudata(L, -1, STREAM_MT));
+        if (!stream || !stream->mem) return luaL_error(L, "TableFile.DoNotSave: the file has no stream");
+        data = std::string(stream->mem->begin(), stream->mem->end());
+    }
+    bool changed;
+    {
+        const std::string name = luaL_checkstring(L, -2);
+        changed = setEngineTableFile(L, name, data);
+    }
+    if (!changed) return luaL_error(L, "TableFile.DoNotSave: the table's files could not be changed");
+    lua_pushboolean(L, skip);
+    lua_setfield(L, 1, "wolfceDoNotSave");
+    return 0;
+}
+
 // findTableFile(name) -> a TableFile (Name, Stream) for a file embedded in
 // the loaded table, or nil. CE tables ship their Lua modules this way.
 static int l_findTableFile(lua_State* L) {
@@ -1030,6 +1066,12 @@ static int l_findTableFile(lua_State* L) {
             lua_pushcclosure(L, f, 1);
             lua_setfield(L, -2, method);
         }
+        lua_newtable(L);
+        lua_pushcfunction(L, l_tableFileIndex);
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, l_tableFileNewIndex);
+        lua_setfield(L, -2, "__newindex");
+        lua_setmetatable(L, -2);
         return 1;
     }
     lua_pushnil(L);

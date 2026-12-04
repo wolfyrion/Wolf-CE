@@ -1965,6 +1965,19 @@ local function pipeObject(fd)
     return put(self, table.concat(chars))
   end
   function p.writeString(self, s, zero) return put(self, s .. (zero and '\0' or '')) end
+  -- readIntoStream(stream, size): size bytes from the pipe written into the
+  -- stream at its position; writeFromStream(stream[, size]): the stream's
+  -- bytes from its position (all that is left without a size) into the pipe.
+  function p.readIntoStream(self, stream, size)
+    local s = get(self, size); if not s then return nil end
+    stream:writeString(s)
+    return #s
+  end
+  function p.writeFromStream(self, stream, size)
+    size = size or (stream.Size - stream.Position)
+    if size <= 0 then return 0 end
+    return put(self, stream:readString(size))
+  end
   function p.writeWideString(self, s, zero)
     local out = {}
     for _, c in utf8.codes(s) do out[#out + 1] = string.pack('<I2', c & 0xffff) end

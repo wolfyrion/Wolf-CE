@@ -7,6 +7,7 @@
 #include <optional>
 #include "symbols/elf_symbols.hpp"
 #include "symbols/dwarf_symbols.hpp"
+#include "gui/view_events.hpp"
 
 #include <QMainWindow>
 #include <QSplitter>
@@ -36,8 +37,35 @@ struct FlatMem {
 // ── Hex View Widget ──
 class HexView : public QAbstractScrollArea {
     Q_OBJECT
+    // CE's Hexadecimal class, for table Lua (MemoryView.HexadecimalView).
+    Q_PROPERTY(qulonglong Address READ topAddress WRITE setTopAddress)
+    Q_PROPERTY(int BytesPerLine READ bytesPerLine)
+    Q_PROPERTY(bool HasSelection READ hasSelection)
+    Q_PROPERTY(qulonglong SelectionStart READ selectionStart WRITE setSelectionStart)
+    Q_PROPERTY(qulonglong SelectionStop READ selectionStop WRITE setSelectionStop)
+    Q_PROPERTY(QString DisplayType READ displayTypeName WRITE setDisplayTypeName)
 public:
     explicit HexView(QWidget* parent = nullptr);
+
+    qulonglong topAddress() const { return address_; }
+    void setTopAddress(qulonglong address) { setAddress(static_cast<uintptr_t>(address)); reportChange(); }
+    int bytesPerLine() const { return bytesPerRow_; }
+    bool hasSelection() const { int lo, hi; return selRange(lo, hi); }
+    /// The selected bytes as addresses (the first and the last), 0 without one.
+    qulonglong selectionStart() const { int lo, hi; return selRange(lo, hi) ? address_ + lo : 0; }
+    qulonglong selectionStop() const { int lo, hi; return selRange(lo, hi) ? address_ + hi : 0; }
+    /// A selection outside the bytes on screen first brings them on screen.
+    void setSelectionStart(qulonglong address);
+    void setSelectionStop(qulonglong address);
+    /// CE's names: dtByte, dtWord, dtDword, dtQword, dtSingle, dtDouble (the
+    /// decimal kinds dtByteDec... show their width in hex here).
+    QString displayTypeName() const;
+    void setDisplayTypeName(const QString& name);
+    /// CE's marked addresses: bytes framed in the dump.
+    Q_INVOKABLE void addMarkedAddress(qulonglong address) { marked_.insert(address); viewport()->update(); }
+    Q_INVOKABLE void removeMarkedAddress(qulonglong address) { marked_.erase(address); viewport()->update(); }
+    Q_INVOKABLE void clearMarkedAddresses() { marked_.clear(); viewport()->update(); }
+    Q_INVOKABLE bool isMarkedAddress(qulonglong address) const { return marked_.count(address) != 0; }
 
     // How the hex grid interprets memory (CE's "Display type"). Byte is the
     // classic per-byte hex; wider types group N bytes into one displayed value.
@@ -191,13 +219,49 @@ private:
     /// Run the write check over [addr, addr + len); emits writeRefused on a refusal.
     bool writeAllowed(uintptr_t addr, size_t len);
     std::function<QString(uintptr_t, size_t)> writeCheck_;
+    std::set<uint64_t> marked_;
+    /// Tells table Lua (OnAddressChange, OnByteSelect) what changed since the
+    /// last report; scheduleReport does it once the current event is handled.
+    void reportChange();
+    void scheduleReport();
+    bool reportQueued_ = false;
+    uint64_t reportedAddress_ = 0, reportedStart_ = 0, reportedStop_ = 0;
 };
 
 // ── Disassembler View Widget ──
 class DisasmView : public QAbstractScrollArea {
     Q_OBJECT
+    // CE's Disassemblerview class, for table Lua (MemoryView.DisassemblerView).
+    Q_PROPERTY(qulonglong SelectedAddress READ selectedAddressProperty WRITE setSelectedAddress)
+    Q_PROPERTY(qulonglong SelectedAddress2 READ selectedAddress2 WRITE setSelectedAddress2)
+    Q_PROPERTY(int SelectionSize READ selectionSize)
+    Q_PROPERTY(qulonglong TopAddress READ topAddress WRITE setTopAddress)
+    Q_PROPERTY(bool ShowJumplines READ showJumplines WRITE setShowJumplines)
+    Q_PROPERTY(bool HideFocusRect READ hideFocusRect WRITE setHideFocusRect)
+    Q_PROPERTY(int SpaceAboveLines READ spaceAboveLines WRITE setSpaceAboveLines)
+    Q_PROPERTY(int SpaceBelowLines READ spaceBelowLines WRITE setSpaceBelowLines)
 public:
     explicit DisasmView(QWidget* parent = nullptr);
+
+    qulonglong selectedAddressProperty() const { return selectedAddress(); }
+    /// Selects the instruction at `address`, bringing it to the top when it is
+    /// not on screen.
+    void setSelectedAddress(qulonglong address);
+    /// The other end of a range selection (the selected address without one).
+    qulonglong selectedAddress2() const;
+    void setSelectedAddress2(qulonglong address);
+    /// Bytes from the first selected instruction to the end of the last.
+    int selectionSize() const;
+    qulonglong topAddress() const { return address_; }
+    void setTopAddress(qulonglong address) { setAddress(static_cast<uintptr_t>(address)); reportChange(); }
+    bool showJumplines() const { return showJumplines_; }
+    void setShowJumplines(bool show) { showJumplines_ = show; viewport()->update(); }
+    bool hideFocusRect() const { return hideFocusRect_; }
+    void setHideFocusRect(bool hide) { hideFocusRect_ = hide; viewport()->update(); }
+    int spaceAboveLines() const { return spaceAbove_; }
+    void setSpaceAboveLines(int pixels) { setLineSpace(pixels, spaceBelow_); }
+    int spaceBelowLines() const { return spaceBelow_; }
+    void setSpaceBelowLines(int pixels) { setLineSpace(spaceAbove_, pixels); }
 
     void setProcess(ce::ProcessHandle* proc) { proc_ = proc; }
     void setResolver(ce::SymbolResolver* resolver) { resolver_ = resolver; }
@@ -334,6 +398,15 @@ private:
     int  addrDigits_ = 16;  // hex digits in the address column (8 or 16)
     std::set<uintptr_t> breakpoints_;
     std::map<uintptr_t, std::string> comments_;   // user-defined inline comments
+    bool showJumplines_ = true;
+    bool hideFocusRect_ = false;
+    void setLineSpace(int above, int below);
+    /// Tells table Lua (OnSelectionChange) when the selection changed;
+    /// scheduleReport does it once the current event is handled.
+    void reportChange();
+    void scheduleReport();
+    bool reportQueued_ = false;
+    uint64_t reportedSelected_ = 0, reportedSelected2_ = 0;
 };
 
 // ── Memory Browser Window ──
@@ -341,6 +414,24 @@ class MemoryBrowser : public QMainWindow {
     Q_OBJECT
 public:
     explicit MemoryBrowser(ce::ProcessHandle* proc, QWidget* parent = nullptr);
+
+    /// CE's Memoryview marked addresses (Lua addMarkedAddress...): framed in the hex dump.
+    Q_INVOKABLE void addMarkedAddress(qulonglong address) { hexView_->addMarkedAddress(address); }
+    Q_INVOKABLE void removeMarkedAddress(qulonglong address) { hexView_->removeMarkedAddress(address); }
+    Q_INVOKABLE void clearMarkedAddresses() { hexView_->clearMarkedAddresses(); }
+    Q_INVOKABLE bool isMarkedAddress(qulonglong address) const { return hexView_->isMarkedAddress(address); }
+    /// CE's History (an OrderedList) for table Lua: the back history of this
+    /// window, newest last. A push is a place Back returns to; a pop takes it off.
+    Q_INVOKABLE int historyCount() const { return static_cast<int>(backStack_.size()); }
+    Q_INVOKABLE void historyPush(qulonglong address) { backStack_.push_back(static_cast<uintptr_t>(address)); updateNavActions(); }
+    Q_INVOKABLE qulonglong historyPop() {
+        if (backStack_.empty()) return 0;
+        const uintptr_t last = backStack_.back();
+        backStack_.pop_back();
+        updateNavActions();
+        return last;
+    }
+    Q_INVOKABLE qulonglong historyPeek() const { return backStack_.empty() ? 0 : backStack_.back(); }
 
     void gotoAddress(uintptr_t addr);
     /// The address the viewer is at (the disassembler's selection when it has one).

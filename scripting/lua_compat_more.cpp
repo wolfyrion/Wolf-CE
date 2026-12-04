@@ -1280,8 +1280,9 @@ end)
 define("createCECustomButton", function(owner)
   if not rawget(_G, "createButton") then error("createCECustomButton: there are no windows in wolfce-cli", 2) end
   local button = createButton(owner)
-  local own = {ShowPrefix = true, BorderColor = 0, BorderSize = 1, ButtonColor = nil, ButtonHighlightedColor = nil,
-               ButtonDownColor = nil, DrawFocusRect = true, DrawBorder = true, FocusedSize = 1,
+  -- The face colours answer clDefault (0x20000000, the theme's) until set.
+  local own = {ShowPrefix = true, BorderColor = 0, BorderSize = 1, ButtonColor = 0x20000000,
+               ButtonHighlightedColor = 0x20000000, ButtonDownColor = 0x20000000, DrawFocusRect = true, DrawBorder = true, FocusedSize = 1,
                FocusElipseColor = 0, GrowFont = false, RoundingX = 5, RoundingY = 5, CustomDrawn = false,
                FramesPerSecond = 30, ButtonAnimationSpeed = 200}
   local object, timer = {}, nil
@@ -1302,7 +1303,7 @@ define("createCECustomButton", function(owner)
       return button[k]
     end,
     __newindex = function(_, k, v)
-      if k == "ButtonColor" then own.ButtonColor = v pcall(function() button.Color = v end) return end
+      if k == "ButtonColor" then own.ButtonColor = v if v ~= 0x20000000 then pcall(function() button.Color = v end) end return end
       if k == "OnPaint" or own[k] ~= nil or k:match("Color$") then own[k] = v return end
       button[k] = v
     end})

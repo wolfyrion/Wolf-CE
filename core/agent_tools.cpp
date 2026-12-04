@@ -762,7 +762,9 @@ std::vector<AgentToolInfo> AgentSession::tools() {
                 {})},
         {"rtti_objects", "The live objects of one C++ class from rtti_classes: the addresses whose first word is the "
                          "class's vtable, and static_pointers: places in the game's program that hold an object's address "
-                         "(they stay the same when the game restarts). The objects the program points to come first. A class "
+                         "(they stay the same when the game restarts); when there are none, pointer_paths: \"[game.exe+X]+Y\" holds an "
+                         "object's address, read from a holder the program points to (add_record it as a pointer). The objects "
+                         "the program reaches come first. A class "
                          "with no object of its own gives the objects of the classes built on it (from_derived_classes, "
                          "each object with its class). Follow with rtti_class (fields) or read. In Cyberpunk 2077 (REDengine 4, "
                          "classes from its script file) it gives the class's objects with live first and the values of their "
@@ -1632,6 +1634,9 @@ std::optional<AgentToolResult> AgentSession::callMemoryTool(Call& call) {
                 std::string base;
                 for (const auto& pointer : statics)
                     if (pointer.object == hit.object && !pointer.module.empty()) { base = "[" + pointer.module + "+" + hex(pointer.offset).substr(2) + "]"; break; }
+                if (base.empty())
+                    for (const auto& path : set.paths)
+                        if (path.object == hit.object) { base = "[" + rttiPathText(path) + "]"; break; }
                 const bool kept = !base.empty();
                 if (!kept) base = hex(hit.object);
                 const std::string path = hit.inner ? "[" + base + "+" + hex(hit.offset).substr(2) + "]+" + hex(hit.innerOffset).substr(2)
@@ -1670,9 +1675,18 @@ std::optional<AgentToolResult> AgentSession::callMemoryTool(Call& call) {
                                      .set("pointer_at", Value::string(pointer.module.empty() ? hex(pointer.address)
                                                                                               : pointer.module + "+" + hex(pointer.offset).substr(2))));
         }
+        // No direct pointer: "[game.exe+X]+Y" holds the object's address (a
+        // holder the program points to keeps it), for add_record as a pointer.
+        Value paths = Value::array();
+        for (const auto& path : set.paths) {
+            Value one = Value::object().set("object", Value::string(hex(path.object))).set("pointer_at", Value::string(rttiPathText(path)));
+            if (!path.holderClass.empty()) one.set("holder_class", Value::string(path.holderClass));
+            paths.push(std::move(one));
+        }
         Value result = Value::object().set("class", Value::string(matches[0]->name)).set("vtable", Value::string(hex(matches[0]->vtable)))
                                       .set("objects", std::move(list)).set("static_pointers", std::move(kept))
                                       .set("more_may_exist", Value::boolean(objects.size() >= limit));
+        if (!set.paths.empty()) result.set("pointer_paths", std::move(paths));
         if (set.fromDerived) {
             // The class has none of its own: each object's class, in the order of objects.
             Value classes = Value::array();

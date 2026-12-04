@@ -2096,10 +2096,95 @@ int main(int argc, char** argv) {
     }
     bool usability = tracedChildStaysOpen() && tableUpdateChecks() && usabilityChecks() && allTypeModelChecks() && allTypeGuiScanChecks() && savedScanGuiChecks() && helpLinkChecks() && guiScanFormatChecks() && guiTableSaveChecks() && guiHotkeyRuntimeChecks() && injectionTemplateChecks() && visualInteractionChecks() &&
         mainWindowRuntimeChecks(first, second);
-    bool windowsReleased = false, traceReleased = false, debuggerReleased = false;
+    bool windowsReleased = false, traceReleased = false, debuggerReleased = false, luaOpenAttaches = false, memoryViewLua = false;
     {
         ce::gui::MainWindow main;
         main.attachToPid(first, "first");
+        // A table's openProcess(pid) attaches the window, not only the Lua
+        // engine: the memory view then opens on that game.
+        {
+            auto& lua = main.luaEngineForTest();
+            const std::string error = lua.execute("wolfLuaOpen = openProcess(" + std::to_string(second) + ")");
+            app.processEvents();
+            const std::string seen = lua.evalToString("return tostring(wolfLuaOpen) .. '|' .. tostring(getOpenedProcessID()) .. '|' .. "
+                                                      "tostring(getMemoryViewForm() ~= nil)").value_or("?");
+            luaOpenAttaches = error.empty() && main.currentPidForTest() == second &&
+                              seen == std::to_string(second) + "|" + std::to_string(second) + "|true";
+            if (!luaOpenAttaches) std::printf("Lua openProcess in the window: %s (%s), window pid %d\n", error.c_str(), seen.c_str(),
+                                              static_cast<int>(main.currentPidForTest()));
+            main.attachToPid(first, "first");
+            app.processEvents();
+        }
+        // CE's Memoryview for table Lua: its two panes with their members and
+        // events, marked addresses, and the selected function's disassembly.
+        {
+            auto& lua = main.luaEngineForTest();
+            char setup[160];
+            std::snprintf(setup, sizeof(setup), "W = 0x%llx F = 0x%llx",
+                          static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(&watched) & ~uintptr_t(0xF)),
+                          static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(&targetProgresses)));
+            const std::string error = lua.execute(std::string(setup) + R"(
+                local mv = getMemoryViewForm()
+                local d, h = mv.DisassemblerView, mv.HexadecimalView
+                assert(mv.ClassName == 'TMemoryBrowser' and d.ClassName == 'TDisassemblerview' and h.ClassName == 'THexView', 'classes')
+                mv.addMarkedAddress(W) assert(mv.isMarkedAddress(W) and not mv.isMarkedAddress(W + 1), 'marked')
+                mv.removeMarkedAddress(W) assert(not mv.isMarkedAddress(W), 'unmarked')
+                mv.addMarkedAddress(W) mv.clearMarkedAddresses() assert(not mv.isMarkedAddress(W), 'cleared')
+                local moved, picked = {}, {}
+                h.OnAddressChange = function(sender, address) moved[#moved + 1] = address end
+                h.OnByteSelect = function(sender, a, b) picked[#picked + 1] = a .. '-' .. b end
+                assert(type(h.OnAddressChange) == 'function', 'reads back')
+                h.Address = W
+                assert(h.Address == W and moved[#moved] == W, 'address ' .. tostring(h.Address))
+                h.SelectionStart = W h.SelectionStop = W + 3
+                assert(h.HasSelection and h.SelectionStart == W and h.SelectionStop == W + 3, 'selection')
+                assert(picked[#picked] == W .. '-' .. (W + 3), 'byte select ' .. tostring(picked[#picked]))
+                assert(h.BytesPerLine == 16, 'bytes per line')
+                h.DisplayType = 'dtSingle' assert(h.DisplayType == 'dtSingle', 'display type')
+                h.DisplayType = 'dtByte'
+                assert(not pcall(function() h.BytesPerLine = 8 end), 'read-only')
+                local selections = {}
+                d.OnSelectionChange = function(sender, a, b) selections[#selections + 1] = a end
+                d.SelectedAddress = F
+                assert(d.SelectedAddress == F and d.SelectedAddress2 == F and d.TopAddress == F, 'selected')
+                assert(selections[#selections] == F and d.SelectionSize > 0, 'selection change')
+                d.ShowJumplines = false assert(d.ShowJumplines == false, 'jumplines')
+                d.ShowJumplines = true
+                d.SpaceAboveLines = 2 assert(d.SpaceAboveLines == 2, 'space') d.SpaceAboveLines = 0
+                wolfFunctionText = mv.disassembleSelectedFunction()
+                assert(wolfFunctionText:find(string.format('^%016X %%- ', F)), 'starts at the function')
+                assert(wolfFunctionText:find(' %- rets?%f[%A]') or wolfFunctionText:find(' %- ret\n') or wolfFunctionText:find(' %- ret$'), 'ends in its return')
+                -- History: the window's back history as CE's OrderedList.
+                local history = h.History
+                local count = history.Count
+                history.push(W) history:push(W + 0x10)
+                assert(history.Count == count + 2 and history.peek() == W + 0x10, 'history push')
+                assert(history:pop() == W + 0x10 and history.pop() == W and history.Count == count, 'history pop')
+                while history.Count > 0 do history.pop() end
+                assert(history.pop() == nil and history.peek() == nil, 'empty history')
+                -- The render hooks: the text a value or a character shows.
+                wolfValues, wolfCharacters = 0, 0
+                h.OnValueRender = function(sender, address, text)
+                  if type(address) == 'number' and type(text) == 'string' and sender == h then wolfValues = wolfValues + 1 end
+                  return 'zz' end
+                h.OnCharacterRender = function(sender, address, text) wolfCharacters = wolfCharacters + 1 end
+                assert(type(h.OnValueRender) == 'function', 'render hook reads back')
+                h.OnAddressChange = nil h.OnByteSelect = nil d.OnSelectionChange = nil
+                assert(h.OnAddressChange == nil, 'cleared event')
+            )");
+            // Paint the hex pane: its render hooks run for each value and character.
+            int painted = 0;
+            for (QWidget* widget : QApplication::allWidgets())
+                if (widget->inherits("ce::gui::HexView")) { widget->resize(600, 300); (void)widget->grab(); ++painted; }
+            const std::string rendered = lua.evalToString(
+                "local h = getMemoryViewForm().HexadecimalView "
+                "local seen = wolfValues > 0 and wolfCharacters > 0 "
+                "h.OnValueRender = nil h.OnCharacterRender = nil "
+                "return tostring(seen) .. ' ' .. wolfValues .. ' ' .. wolfCharacters").value_or("?");
+            memoryViewLua = error.empty() && painted > 0 && rendered.rfind("true", 0) == 0;
+            if (error.empty() && !memoryViewLua) std::printf("Memoryview render hooks: painted %d, %s\n", painted, rendered.c_str());
+            if (!memoryViewLua) std::printf("Memoryview from Lua: %s\n%s\n", error.c_str(), lua.evalToString("return wolfFunctionText").value_or("").c_str());
+        }
         QPointer<ce::gui::MemoryBrowser> viewer = main.openMemoryView(reinterpret_cast<uintptr_t>(&watched));
         trigger(main, "Graphical memory view");
         QPointer<ce::gui::GraphicalMemoryView> pixels = main.findChild<ce::gui::GraphicalMemoryView*>();
@@ -2139,8 +2224,8 @@ int main(int argc, char** argv) {
         targetProgresses(first) && targetProgresses(second);
     kill(first, SIGKILL); kill(second, SIGKILL);
     waitpid(first, nullptr, 0); waitpid(second, nullptr, 0);
-    bool ok = usability && windowsReleased && traceReleased && debuggerReleased && targetsRunning;
-    std::printf("gui lifecycle smoke: %s (windows=%d trace=%d debugger=%d targets=%d)\n",
-                ok ? "OK" : "FAILED", windowsReleased, traceReleased, debuggerReleased, targetsRunning);
+    bool ok = usability && windowsReleased && traceReleased && debuggerReleased && targetsRunning && luaOpenAttaches && memoryViewLua;
+    std::printf("gui lifecycle smoke: %s (windows=%d trace=%d debugger=%d targets=%d luaOpen=%d memoryView=%d)\n",
+                ok ? "OK" : "FAILED", windowsReleased, traceReleased, debuggerReleased, targetsRunning, luaOpenAttaches, memoryViewLua);
     return ok ? 0 : 1;
 }

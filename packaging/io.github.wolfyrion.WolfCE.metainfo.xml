@@ -41,6 +41,14 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.16" date="2026-12-05">
+      <description>
+        <p>A table that opens its game from Lua attaches the whole window,
+        so the address list and the memory view follow it. Lua can use the
+        memory view's panes, its marked addresses and history, and
+        disassemble() answers in Cheat Engine's form.</p>
+      </description>
+    </release>
     <release version="2.2.15" date="2026-12-04">
       <description>
         <p>The windows a Cheat Engine table keeps are built when the table

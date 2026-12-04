@@ -355,6 +355,14 @@ void CppClassBrowserWindow::expandClass(QTreeWidgetItem* item) {
                                               : QStringLiteral("%1+%2").arg(QString::fromStdString(pointer.module)).arg(pointer.offset, 0, 16).toUpper()
                                                     .replace(QString::fromStdString(pointer.module).toUpper(), QString::fromStdString(pointer.module)));
         }
+        // No direct pointer: where a holder the program points to keeps it.
+        bool viaHolder = false;
+        if (places.isEmpty())
+            for (const auto& path : set.paths) {
+                if (path.object != address || places.size() >= 3) continue;
+                places << QString::fromStdString(ce::rttiPathText(path));
+                viaHolder = true;
+            }
         // An object of a class built on this one says which.
         const QString what = set.classNames[at].empty() ? tr("object") : tr("object of %1").arg(QString::fromStdString(set.classNames[at]));
         auto* child = new QTreeWidgetItem(item, {what, hex(address),
@@ -363,7 +371,10 @@ void CppClassBrowserWindow::expandClass(QTreeWidgetItem* item) {
         child->setData(0, kAddressRole, static_cast<quint64>(address));
         if (!places.isEmpty()) {
             child->setData(0, kStaticRole, places.first());
-            child->setToolTip(2, tr("A place in the game's program that holds this object's address. It stays the same when the game restarts."));
+            child->setToolTip(2, viaHolder
+                ? tr("The game's program points to an object that holds this object's address at that offset. It stays right after "
+                     "a restart while the game keeps the same layout.")
+                : tr("A place in the game's program that holds this object's address. It stays the same when the game restarts."));
         }
     }
     if (objects.empty()) {
@@ -433,6 +444,9 @@ int CppClassBrowserWindow::findValue(QTreeWidgetItem* classItem, const QString& 
                 base = QStringLiteral("[%1+%2]").arg(QString::fromStdString(pointer.module), QString::number(pointer.offset, 16).toUpper());
                 break;
             }
+        if (base.isEmpty())
+            for (const auto& path : set.paths)
+                if (path.object == hit.object) { base = QStringLiteral("[%1]").arg(QString::fromStdString(ce::rttiPathText(path))); break; }
         const bool kept = !base.isEmpty();
         if (!kept) base = hex(hit.object);
         const QString path = hit.inner

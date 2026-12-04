@@ -4636,6 +4636,76 @@ void test_table_forms() {
     error.clear();
     refused = refused && !ce::formStreamToText(stream, &error, 40) && error.find("too large") != std::string::npos;
     printf("  damaged, deep, oversized and unknown streams refused: %s\n", refused ? "OK" : "FAILED");
+
+    // The way back: form text to a stream, which reads as the same text.
+    error.clear();
+    auto again = ce::formTextToStream(expected, &error);
+    auto back = again ? ce::formStreamToText(*again) : std::nullopt;
+    bool ok = back && *back == expected;
+    printf("  form text to a form stream and back: %s\n", ok ? "OK" : "FAILED");
+    if (!ok) { printf("    %s\n", back ? back->c_str() : error.c_str()); ++g_test_failures; }
+    // Numbers, joined texts, Unicode, nameless and inherited objects.
+    const std::string varied =
+        "inherited F: TForm [2]\n  Big = 5000000000\n  Neg = -129\n  Hex = $FF\n  Ratio = 1.5\n"
+        "  Caption = 'a' +\n    'b'#8217'c'\n  Empty = ''\n  Set = []\n  Items = <\n    item\n    end>\n"
+        "  object : TTimer\n  end\nend\n";
+    again = ce::formTextToStream(varied, &error);
+    back = again ? ce::formStreamToText(*again) : std::nullopt;
+    ok = back && back->find("inherited F: TForm [2]") == 0 && back->find("Big = 5000000000") != std::string::npos &&
+         back->find("Neg = -129") != std::string::npos && back->find("Hex = 255") != std::string::npos &&
+         back->find("Ratio = 1.5") != std::string::npos && back->find("Caption = 'ab\xE2\x80\x99" "c'") != std::string::npos &&
+         back->find("object : TTimer") != std::string::npos;
+    printf("  numbers, joined texts, Unicode and nameless objects: %s\n", ok ? "OK" : "FAILED");
+    if (!ok) { printf("    %s\n", back ? back->c_str() : error.c_str()); ++g_test_failures; }
+    bool refusedText = !ce::formTextToStream("object F: TForm\n  X = 'open\nend\n") &&
+                       !ce::formTextToStream("object F: TForm\n  X = {ABC}\nend\n") &&
+                       !ce::formTextToStream("object F: TForm\n") &&
+                       !ce::formTextToStream("object F: TForm\nend\nend\n") &&
+                       !ce::formTextToStream(expected, nullptr, 20);
+    std::string deepText;
+    for (int i = 0; i < 100; ++i) deepText += "object P: TPanel\n";
+    for (int i = 0; i < 100; ++i) deepText += "end\n";
+    error.clear();
+    refusedText = refusedText && !ce::formTextToStream(deepText, &error) && error.find("deep") != std::string::npos;
+    printf("  broken, deep and oversized form text refused: %s\n", refusedText ? "OK" : "FAILED");
+    g_test_failures += refusedText ? 0 : 1;
+
+    // saveCurrentStateAsDesign: the state written over the stored design,
+    // which keeps what the state does not say (a font, a handler, a control
+    // Wolf CE does not model) but not the state it decides (Visible).
+    const std::string state =
+        "object UDF1: TCEForm\n  Left = 20\n  Caption = 'Now'\n"
+        "  object CEMemo1: TCEMemo\n    Lines.Strings = (\n      'new')\n  end\nend\n";
+    const std::string design =
+        "object UDF1: TCEForm\n  Left = 10\n  Caption = 'Then'\n  Visible = False\n  Font.Height = -12\n  OnClose = FormClose\n"
+        "  object CEMemo1: TCEMemo\n    Lines.Strings = (\n      'old')\n    ScrollBars = ssBoth\n  end\n"
+        "  object CEImage1: TCEImage\n    Stretch = True\n  end\nend\n";
+    auto merged = ce::mergeFormDesign(state, design, &error);
+    ok = merged && merged->find("Left = 20") != std::string::npos && merged->find("Left = 10") == std::string::npos &&
+         merged->find("'Now'") != std::string::npos && merged->find("Visible") == std::string::npos &&
+         merged->find("Font.Height = -12") != std::string::npos && merged->find("OnClose = FormClose") != std::string::npos &&
+         merged->find("'new'") != std::string::npos && merged->find("'old'") == std::string::npos &&
+         merged->find("ScrollBars = ssBoth") != std::string::npos && merged->find("object CEImage1: TCEImage") != std::string::npos;
+    printf("  the state merged over the stored design: %s\n", ok ? "OK" : "FAILED");
+    if (!ok) { printf("    %s\n", merged ? merged->c_str() : error.c_str()); ++g_test_failures; }
+    // In a table's <Forms>: replaced in place with its class, or added.
+    const auto designStream = ce::formTextToStream(design);
+    const auto designText = designStream ? ce::encodeTableFile(*designStream) : std::nullopt;
+    const std::string formsXml = "<UDF1 Class=\"TTrainerForm\" Encoding=\"Ascii85\">" + designText.value_or("") +
+                                 "</UDF1><Other Class=\"TCEForm\" Encoding=\"Ascii85\">x</Other>";
+    auto updated = ce::withTableForm(formsXml, "UDF1", "TCEForm", state, &error);
+    auto listedNow = updated ? ce::tableFormsFromXml(*updated) : std::vector<ce::TableForm>{};
+    auto savedText = listedNow.size() == 2 ? ce::tableFormText(listedNow[0]) : std::nullopt;
+    ok = listedNow.size() == 2 && listedNow[0].name == "UDF1" && listedNow[0].className == "TTrainerForm" &&
+         listedNow[1].name == "Other" && listedNow[1].text == "x" && savedText && savedText->find("'Now'") != std::string::npos &&
+         savedText->find("Font.Height = -12") != std::string::npos;
+    updated = ce::withTableForm("", "UDF2", "TCEForm", state, &error);
+    listedNow = updated ? ce::tableFormsFromXml(*updated) : std::vector<ce::TableForm>{};
+    ok = ok && listedNow.size() == 1 && listedNow[0].name == "UDF2" && listedNow[0].className == "TCEForm" &&
+         ce::tableFormText(listedNow[0]) == std::optional<std::string>(state);
+    ok = ok && !ce::withTableForm("", "bad name", "TCEForm", state) && !ce::withTableForm("<open", "UDF1", "TCEForm", state);
+    printf("  a table's form replaced in place, added, bad names refused: %s\n", ok ? "OK" : "FAILED");
+    g_test_failures += ok ? 0 : 1;
 }
 
 void test_perf_map_symbols() {
@@ -8702,6 +8772,13 @@ assert(talk:readDouble() == 2.5, 'double')
 local b = talk:readBytes(3); assert(b[1] == 1 and b[3] == 3, 'bytes')
 talk:writeWideString('Wolf', true)
 assert(client:readWideString(10) == 'Wolf\0', 'wide')
+-- Streams: writeFromStream sends from the stream's position, readIntoStream
+-- writes what it reads at the target stream's position.
+local out = createMemoryStream() out:writeString('xxstream') out.Position = 2
+assert(client:writeFromStream(out) == 6, 'writeFromStream')
+local into = createMemoryStream()
+assert(talk:readIntoStream(into, 6) == 6 and into.Size == 6, 'readIntoStream')
+into.Position = 0 assert(into:readString(6) == 'stream', 'stream bytes')
 talk.Timeout = 0.2
 assert(talk:readByte() == nil and not talk.Connected, 'timeout')
 assert(connectToPipe('no-such-pipe-' .. getCheatEngineProcessID()) == nil, 'missing')
@@ -8790,9 +8867,33 @@ assert(q.EOF, 'eof')
 assert(q:locate('name', 'HEALTH', '[loCaseInsensitive]') and q.RecNo == 1, 'locate')
 assert(c:getTableNames()[1] == 'cheats', 'tables')
 assert(not pcall(c.executeDirect, c, 'select bogus from nowhere'), 'bad sql')
+-- CE's dataset members: finds, lookup, the statement kind, read-only rows.
+assert(q:findFirst() and q.Found and q.RecNo == 1 and q:findNext() and q.RecNo == 2 and not q:findNext(), 'findNext')
+assert(q:findPrior() and q.RecNo == 1 and q:findLast() and q.RecNo == 2, 'findPrior, findLast')
+assert(q:lookup('name', 'gold', 'value') == 9999 and q:lookup('name', 'nobody', 'value') == nil and q.RecNo == 2, 'lookup')
+assert(q.StatementType == 'stSelect' and q.CanModify == false and q.Modified == false, 'StatementType')
+assert(not pcall(q.append, q) and not pcall(q.post, q), 'rows are read only')
+q.Filter = "name = 'gold'" q.Filtered = true assert(q.Filter == "name = 'gold'" and q.Filtered, 'Filter kept')
+-- A connection's events in order, its login fields kept, Params lists.
+local seen = {}
+local e = createSQLite3Connection()
+e.DatabaseName = ':memory:'
+e.BeforeConnect = function(s) seen[#seen + 1] = 'bc' .. tostring(s.Connected) end
+e.AfterConnect = function(s) seen[#seen + 1] = 'ac' .. tostring(s.Connected) end
+e.BeforeDisconnect = function() seen[#seen + 1] = 'bd' end
+e.AfterDisconnect = function() seen[#seen + 1] = 'ad' end
+e.UserName, e.HostName = 'me', 'localhost'
+e:open() e:close()
+assert(table.concat(seen, ',') == 'bcfalse,actrue,bd,ad', 'events ' .. table.concat(seen, ','))
+assert(e.UserName == 'me' and e.HostName == 'localhost' and e.Password == '', 'login fields')
+assert(e.Params ~= nil and t.Params ~= nil, 'Params lists')
+q.SQL = 'select :a'
+local p = q.Params:AddParam({Name = 'b', Value = 5})
+assert(p.Name == 'b' and p.Value == 5 and q.Params.Count == 2 and q.Params[1].Name == 'b', 'AddParam')
 )lua");
     printf("  a memory database: create, params, a rolled back transaction, fields and navigation: %s%s\n",
            error.empty() ? "OK" : "FAILED ", error.c_str());
+    g_test_failures += error.empty() ? 0 : 1;
     // Without the opt-in a file opens read-only and ATTACH is off.
     const std::string dir = std::filesystem::temp_directory_path() / ("wolfce-sql-" + std::to_string(getpid()));
     std::filesystem::create_directories(dir);

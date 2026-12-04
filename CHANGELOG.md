@@ -3,6 +3,64 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.16: a table's openProcess attaches the window (2026-12-05)
+
+- Lua: the hex view's `OnValueRender` and `OnCharacterRender` change the
+  text a value or a character shows.
+
+- Lua: the hex view's `History`, the Memory Viewer's back history as
+  Cheat Engine's OrderedList (`Count`, `push`, `pop`, `peek`).
+
+- Lua: `disassemble(address)` answers in Cheat Engine's form, "address -
+  bytes - opcode", so `splitDisassembledString` takes it apart; before it
+  gave only the opcode. The size and the RIP-relative target are still
+  its second and third answers.
+
+- Lua: a table's `openProcess(pid)` attaches the window, as in Cheat
+  Engine (before, only the table's Lua saw the game: the address list and
+  the memory view stayed where they were). The memory view's Lua members:
+  `DisassemblerView` and `HexadecimalView` with their selection, address,
+  display type and events, marked addresses, and
+  `disassembleSelectedFunction`.
+
+- Lua: a VirtualStringTree's `Header` with its `Columns`; a pipe's
+  `readIntoStream` and `writeFromStream`; TableFile `DoNotSave` (the file
+  is left out of the table's next save); CECustomButton's face colours
+  answer clDefault until set.
+
+- Lua: Object `fieldAddress`, `methodAddress` and `methodName`, and the CE
+  server interface's `getFile`, `getFilePart`, `putFile` and
+  `getLoadModuleError`, return nil and the reason instead of being missing;
+  MemScan `Customtype` is kept as set.
+
+- Lua: `form.saveCurrentStateAsDesign()` makes a table form's current
+  state (UDF1, a trainer's form) the design the table keeps, written at the
+  table's next save; what Wolf CE's form text does not hold (fonts,
+  colours, controls it does not model) is kept from the stored design.
+
+- C++ classes (games without a reflection system): when no place in the
+  game's program points to a class's object, the object list, the value
+  search, the CLI (`wolfce-cli rtti --objects`, `--value`) and the agents'
+  `rtti_objects` give a path through one holder object the program points
+  to, `[game.exe+X]+Y`, so a table can keep the object after a restart
+  (in The Witcher 3 and Doom: The Dark Ages no place in the program points
+  to the player itself).
+- Lua: a bitmap's `Canvas` draws on the bitmap (a HUD drawn into a bitmap,
+  then shown in an Image), with `PixelFormat` and `TransparentColor`;
+  SynEdit's `Undo`, `Redo`, `ClearUndo`, clipboard methods, `SelEnd`,
+  `ReadOnly`, `CharWidth`, `LineHeight` and `Gutter`; a diagram block's
+  `getLinks`, `overlapsWith` and `intersectsWithLine`, and a link's ends,
+  bend points (`addPoint`, `getPointIndexAt`) and `hasLinkToBlock`;
+  VirtualStringTree's node methods (`getFirstChild`, `getNextSibling`,
+  `enumChildren`, `deleteNode`, node data); SQLQuery's `findFirst`...
+  `findPrior`, `lookup` and `StatementType`; the address list's colours
+  answer clDefault until a table sets them; the SQLite connection's
+  `BeforeConnect`/`AfterConnect`/`BeforeDisconnect`/`AfterDisconnect`
+  events, its `UserName`, `HostName` and `Password`, `Params` lists and
+  `Params:AddParam`. The class
+  audit now also measures the SQL objects, SynEdit, the diagram's blocks and
+  links and the image classes a bitmap is built on.
+
 ## v2.2.15: a table's own forms open (2026-12-04)
 
 - A table's own forms open: the windows a Cheat Engine table keeps in its

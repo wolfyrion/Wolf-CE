@@ -118,6 +118,7 @@ using namespace mainwindow_detail;
 ce::CheatTable MainWindow::buildCheatTable() const {
     ce::CheatTable table=tableMetadata_;
     if (auto sections = luaEngine_.changedTableSections()) table.rawSectionsXml = *sections;   // createTableFile
+    if (auto forms = luaEngine_.changedTableForms()) table.rawFormsXml = *forms;   // saveCurrentStateAsDesign
     if (table.gameName.empty()) table.gameName = (currentProcessName_.isEmpty() ? processLabel_->text() : currentProcessName_).toStdString();
     table.comment = tableComment_.toStdString();   // table notes (Comments window)
     table.luaScript = tableLuaScript_.toStdString();  // table-level Lua (CE <LuaScript>)
@@ -374,6 +375,7 @@ bool MainWindow::saveTableToPath(const QString& path) {
             metadata.comment=tableComment_.toStdString();metadata.luaScript=tableLuaScript_.toStdString();
             metadata.disassemblerComments=disasmAnnotations_;
             if (auto sections=luaEngine_.changedTableSections()) metadata.rawSectionsXml=*sections;
+            if (auto forms=luaEngine_.changedTableForms()) metadata.rawFormsXml=*forms;
             std::ostringstream output;
             if (!ce::writeTableJson(metadata,output)) {file.cancelWriting();return fail(tr("Invalid table metadata."));}
             auto root=QJsonDocument::fromJson(QByteArray::fromStdString(output.str())).object();
@@ -578,6 +580,7 @@ bool MainWindow::loadCheatTableModel(const ce::CheatTable& table,const QJsonArra
     tableMetadata_.author=table.author;tableMetadata_.structures=table.structures;
     tableMetadata_.rawFormsXml=table.rawFormsXml;tableMetadata_.rawSectionsXml=table.rawSectionsXml;
     luaEngine_.setTableSections(table.rawSectionsXml);   // findTableFile, before the table's Lua runs
+    luaEngine_.setTableForms(table.rawFormsXml);         // a form's saveCurrentStateAsDesign
     // The table's own forms (UDF1, a trainer's CETrainer), hidden, as Lua
     // globals before its Lua runs; the previous table's forms go.
     std::string formProblems;

@@ -195,6 +195,7 @@ int HexView::byteOffsetAt(QPoint p) const {
 }
 
 void HexView::mousePressEvent(QMouseEvent* e) {
+    scheduleReport();   // after this event: tell table Lua what it changed
     QPoint pt = e->position().toPoint();
     int off = byteOffsetAt(pt);
     if (off >= 0) {
@@ -219,6 +220,7 @@ void HexView::mousePressEvent(QMouseEvent* e) {
 }
 
 void HexView::mouseMoveEvent(QMouseEvent* e) {
+    scheduleReport();   // after this event: tell table Lua what it changed
     // Drag with the left button held extends a byte range from the press point.
     if (!(e->buttons() & Qt::LeftButton)) { QAbstractScrollArea::mouseMoveEvent(e); return; }
     int off = byteOffsetAt(e->position().toPoint());
@@ -502,6 +504,61 @@ void HexView::refresh() {
     if (selectedOffset_ >= (int)cache_.size()) selectedOffset_ = -1;
     if (selAnchor_ >= (int)cache_.size()) selAnchor_ = -1;
     viewport()->update();
+    scheduleReport();
+}
+
+void HexView::scheduleReport() {
+    if (reportQueued_ || !property("ceViewEvents").isValid()) return;
+    reportQueued_ = true;
+    QTimer::singleShot(0, this, [this] { reportQueued_ = false; reportChange(); });
+}
+
+void HexView::reportChange() {
+    const uint64_t address = address_, start = selectionStart(), stop = selectionStop();
+    const bool moved = address != reportedAddress_, selected = start != reportedStart_ || stop != reportedStop_;
+    reportedAddress_ = address; reportedStart_ = start; reportedStop_ = stop;
+    if (moved) sendViewEvent(this, "OnAddressChange", address, 0);
+    if (selected && hasSelection()) sendViewEvent(this, "OnByteSelect", start, stop);
+}
+
+void HexView::setSelectionStart(qulonglong address) {
+    const long visible = static_cast<long>(std::max(1, visibleRows())) * bytesPerRow_;
+    if (address < address_ || address >= address_ + static_cast<uint64_t>(visible)) setAddress(static_cast<uintptr_t>(address));
+    selAnchor_ = static_cast<int>(address - address_);
+    if (selectedOffset_ < 0) selectedOffset_ = selAnchor_;
+    viewport()->update();
+    reportChange();
+}
+
+void HexView::setSelectionStop(qulonglong address) {
+    const long visible = static_cast<long>(std::max(1, visibleRows())) * bytesPerRow_;
+    if (address < address_ || address >= address_ + static_cast<uint64_t>(visible)) return;   // the start sets where the view is
+    selectedOffset_ = static_cast<int>(address - address_);
+    if (selAnchor_ < 0) selAnchor_ = selectedOffset_;
+    viewport()->update();
+    reportChange();
+}
+
+QString HexView::displayTypeName() const {
+    switch (displayType_) {
+        case DisplayType::Word: return QStringLiteral("dtWord");
+        case DisplayType::Dword: return QStringLiteral("dtDword");
+        case DisplayType::Qword: return QStringLiteral("dtQword");
+        case DisplayType::Float: return QStringLiteral("dtSingle");
+        case DisplayType::Double: return QStringLiteral("dtDouble");
+        default: return QStringLiteral("dtByte");
+    }
+}
+
+void HexView::setDisplayTypeName(const QString& name) {
+    QString kind = name;
+    if (kind.endsWith(QLatin1String("Dec"))) kind.chop(3);
+    if (kind == QLatin1String("dtWord")) setDisplayType(DisplayType::Word);
+    else if (kind == QLatin1String("dtDword")) setDisplayType(DisplayType::Dword);
+    else if (kind == QLatin1String("dtQword")) setDisplayType(DisplayType::Qword);
+    else if (kind == QLatin1String("dtSingle")) setDisplayType(DisplayType::Float);
+    else if (kind == QLatin1String("dtDouble")) setDisplayType(DisplayType::Double);
+    else setDisplayType(DisplayType::Byte);
 }
 
 void HexView::resizeEvent(QResizeEvent* e) {
@@ -579,6 +636,12 @@ void HexView::paintEvent(QPaintEvent*) {
         return idx >= 0 && idx < (int)changed_.size() && changed_[idx];
     };
 
+    // Table Lua may change the text of a value or a character (CE's
+    // OnValueRender, OnCharacterRender).
+    const ViewTextHook textHook = viewTextHook(this);
+    auto shown = [&](const char* event, uintptr_t at, const QString& text) {
+        return textHook ? textHook(this, event, at, text) : text;
+    };
     for (int row = 0; row < rows && row * bytesPerRow_ < (int)cache_.size(); ++row) {
         int y = (row + 1) * charH_;
         uintptr_t rowAddr = address_ + row * bytesPerRow_;
@@ -608,6 +671,11 @@ void HexView::paintEvent(QPaintEvent*) {
                                c.selection);
                 }
 
+                if (!marked_.empty() && marked_.count(rowAddr + col)) {   // CE's marked addresses
+                    p.save(); p.setPen(c.addr); p.setBrush(Qt::NoBrush);
+                    p.drawRect(x - 1, y - charH_ + 2, charW_ * 2 + 1, charH_ - 1);
+                    p.restore();
+                }
                 // Unreadable bytes render as a dim "??" so they read as "no
                 // memory here", not as an actual zero value.
                 bool readable = idx < (int)readableBytes_;
@@ -615,7 +683,7 @@ void HexView::paintEvent(QPaintEvent*) {
                          : byteChanged(idx) ? changedCol
                          : (b == 0 ? c.dim : c.text));
                 QString bs = QString("%1").arg(b, 2, 16, QChar('0'));
-                p.drawText(x, y, readable ? (hexUpper_ ? bs.toUpper() : bs)
+                p.drawText(x, y, readable ? shown("OnValueRender", rowAddr + col, hexUpper_ ? bs.toUpper() : bs)
                                           : QStringLiteral("??"));
             }
         } else {
@@ -630,7 +698,7 @@ void HexView::paintEvent(QPaintEvent*) {
                 p.setPen(!readable ? c.dim : (grpChanged ? changedCol : c.text));
                 QString gs = formatHexGroup(&cache_[idx], displayType_, swapGroups_);
                 p.drawText(addrColW + g * fieldW, y,
-                           readable ? (hexUpper_ ? gs.toUpper() : gs)
+                           readable ? shown("OnValueRender", rowAddr + g * gsize, hexUpper_ ? gs.toUpper() : gs)
                                     : QString(hexGroupChars(displayType_), QChar('?')));
             }
         }
@@ -645,7 +713,8 @@ void HexView::paintEvent(QPaintEvent*) {
                 p.fillRect(ax, y - charH_ + 2, charW_, charH_, c.selection);
             p.setPen(byteChanged(idx) && idx < (int)readableBytes_ ? changedCol : c.ascii);
             char ch = (idx < (int)readableBytes_ && b >= 32 && b < 127) ? (char)b : '.';
-            p.drawText(ax, y, QString(QChar(ch)));
+            p.drawText(ax, y, idx < (int)readableBytes_ ? shown("OnCharacterRender", rowAddr + col, QString(QChar(ch)))
+                                                        : QString(QChar(ch)));
         }
     }
 }
@@ -747,6 +816,7 @@ int HexView::fillSelection(uint8_t value) {
 }
 
 void HexView::keyPressEvent(QKeyEvent* e) {
+    scheduleReport();   // after this event: tell table Lua what it changed
     int rows = visibleRows();
     QString t = e->text();
     // Clipboard shortcuts take priority over the hex/ascii typing path. Ctrl+V pastes
@@ -1000,6 +1070,7 @@ uintptr_t DisasmView::parseImmediate(const std::string& operands) {
 }
 
 void DisasmView::mousePressEvent(QMouseEvent* e) {
+    scheduleReport();   // after this event: tell table Lua what it changed
     int row = rowAtY(e->position().toPoint().y());
     if (row < 0) {
         QAbstractScrollArea::mousePressEvent(e);
@@ -1244,7 +1315,56 @@ void DisasmView::resizeEvent(QResizeEvent* e) {
     refresh();
 }
 
+void DisasmView::scheduleReport() {
+    if (reportQueued_ || !property("ceViewEvents").isValid()) return;
+    reportQueued_ = true;
+    QTimer::singleShot(0, this, [this] { reportQueued_ = false; reportChange(); });
+}
+
+void DisasmView::reportChange() {
+    const uint64_t selected = selectedAddress(), selected2 = selectedAddress2();
+    if (selected == reportedSelected_ && selected2 == reportedSelected2_) return;
+    reportedSelected_ = selected; reportedSelected2_ = selected2;
+    sendViewEvent(this, "OnSelectionChange", selected, selected2);
+}
+
+void DisasmView::setSelectedAddress(qulonglong address) {
+    int row = rowOfAddress(static_cast<uintptr_t>(address));
+    if (row < 0) { setAddress(static_cast<uintptr_t>(address)); row = rowOfAddress(static_cast<uintptr_t>(address)); }
+    selectedRow_ = row; selAnchorRow_ = -1;
+    viewport()->update();
+    reportChange();
+}
+
+qulonglong DisasmView::selectedAddress2() const {
+    if (selAnchorRow_ >= 0 && selAnchorRow_ < static_cast<int>(instructions_.size())) return instructions_[selAnchorRow_].address;
+    return selectedAddress();
+}
+
+void DisasmView::setSelectedAddress2(qulonglong address) {
+    const int row = rowOfAddress(static_cast<uintptr_t>(address));
+    if (row < 0 || selectedRow_ < 0) return;   // only on screen, and with a selection
+    selAnchorRow_ = row;
+    viewport()->update();
+    reportChange();
+}
+
+int DisasmView::selectionSize() const {
+    int lo, hi;
+    if (!selRange(lo, hi) || hi >= static_cast<int>(instructions_.size())) return 0;
+    return static_cast<int>(instructions_[hi].address + instructions_[hi].size - instructions_[lo].address);
+}
+
+void DisasmView::setLineSpace(int above, int below) {
+    spaceAbove_ = std::clamp(above, 0, 32);
+    spaceBelow_ = std::clamp(below, 0, 32);
+    charH_ = QFontMetrics(monoFont_).height() + spaceAbove_ + spaceBelow_;
+    if (proc_) refresh();
+    viewport()->update();
+}
+
 void DisasmView::refresh() {
+    scheduleReport();
     instructions_.clear();
     emptyReason_.clear();
     updateScrollBar();   // keep the bar centred (signal-blocked; no recursion)
@@ -1464,7 +1584,7 @@ void DisasmView::paintEvent(QPaintEvent*) {
     int bytesColW = charW_ * 25;
     int mnemonicX = contentX + addrColW + bytesColW;
 
-    paintBranchArrows(p, arrowW, contentX);   // jump/branch arrows in their strip
+    if (showJumplines_) paintBranchArrows(p, arrowW, contentX);   // jump/branch arrows in their strip
 
     // If the selected instruction is a direct branch, find its on-screen target
     // row so we can tint it — shows where the selected jump/call lands (like CE).
@@ -1721,6 +1841,7 @@ uintptr_t DisasmView::scrollBack(uintptr_t addr, int count) {
 }
 
 void DisasmView::keyPressEvent(QKeyEvent* e) {
+    scheduleReport();   // after this event: tell table Lua what it changed
     // Shift extends a multi-instruction range selection (Shift+Up/Down); a plain move
     // collapses it back to a single line. The anchor stays put while the cursor moves.
     const bool shift = e->modifiers() & Qt::ShiftModifier;

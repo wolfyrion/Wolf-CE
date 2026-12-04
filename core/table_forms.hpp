@@ -38,4 +38,32 @@ std::optional<std::string> formStreamToText(const std::string& stream, std::stri
 /// One table form as Lazarus form text: decoded and converted.
 std::optional<std::string> tableFormText(const TableForm& form, std::string* error = nullptr);
 
+/// The inverse of formStreamToText: Lazarus form text (as formStreamToText
+/// and a form's saveToFile write it) as a binary form stream ("TPF0"...),
+/// or nullopt with `error` set when the text does not parse, is nested
+/// deeper than 64 levels or its stream would pass `maxStream` bytes.
+std::optional<std::string> formTextToStream(const std::string& text, std::string* error = nullptr,
+                                            size_t maxStream = 64u << 20);
+
+/// `text` (a form's current state as Lazarus form text) completed from
+/// `design` (the form as the table stored it): an object of both keeps the
+/// design's properties the text does not write, except the state the text
+/// decides (place, size, Visible, Enabled, Caption, Text, Checked, Hint,
+/// the lines and items, ItemIndex, Min, Max, Position, Interval); a child
+/// of the design that the text does not name anywhere is kept (a control
+/// Wolf CE does not model). Nullopt with `error` set when either does not
+/// parse.
+std::optional<std::string> mergeFormDesign(const std::string& text, const std::string& design,
+                                           std::string* error = nullptr);
+
+/// rawFormsXml with the form `name` set to `text` (Lazarus form text) as
+/// the table stores it (the stream, Base85 of raw deflate): an existing
+/// form of that name is completed from its design (mergeFormDesign) and
+/// replaced in place, keeping its Class; a new one is added with
+/// `className`. Nullopt with `error` set when the forms XML or the text
+/// cannot be read.
+std::optional<std::string> withTableForm(const std::string& rawFormsXml, const std::string& name,
+                                         const std::string& className, const std::string& text,
+                                         std::string* error = nullptr);
+
 } // namespace ce

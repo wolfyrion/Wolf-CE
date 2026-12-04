@@ -8,7 +8,7 @@
 #   makepkg --printsrcinfo > .SRCINFO
 # and push PKGBUILD, .SRCINFO and wolf-ce.install to the AUR repository.
 pkgname=wolf-ce-bin
-pkgver=2.2.15
+pkgver=2.2.16
 pkgrel=1
 pkgdesc="Memory scanner, debugger and trainer for Linux, Wine and Proton games; opens Cheat Engine tables"
 arch=('x86_64')

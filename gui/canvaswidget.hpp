@@ -12,6 +12,8 @@
 #include <QFont>
 #include <QPen>
 #include <QBrush>
+#include <functional>
+#include <memory>
 
 namespace ce::gui {
 
@@ -37,7 +39,11 @@ public:
     /// Cheat Engine's TCanvas state, used by the Lua canvas methods: the
     /// image drawn on, the pen, brush, font and pen position. Call changed()
     /// after drawing on image().
-    QImage& image() { ensureImageSize(); return image_; }
+    QImage& image() {
+        if (external_) return *external_;
+        ensureImageSize();
+        return image_;
+    }
     QPen& pen() { return pen_; }
     QBrush& brush() { return brush_; }
     QFont& canvasFont() { return font_; }
@@ -45,7 +51,16 @@ public:
     void setFontColor(const QColor& c) { fontColor_ = c; }
     QPoint penPosition() const { return penPosition_; }
     void setPenPosition(QPoint p) { penPosition_ = p; }
-    void changed() { update(); }
+    void changed() {
+        update();
+        if (onChange_) onChange_();
+    }
+    /// Draw on `image` (a Bitmap's) instead of an image of the widget's
+    /// size; `onChange` runs after each drawing (repaints what shows it).
+    void attachImage(std::shared_ptr<QImage> image, std::function<void()> onChange) {
+        external_ = std::move(image);
+        onChange_ = std::move(onChange);
+    }
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -53,6 +68,8 @@ protected:
 
 private:
     QImage image_;
+    std::shared_ptr<QImage> external_;
+    std::function<void()> onChange_;
     QPen   pen_;
     QBrush brush_;
     QFont  font_;

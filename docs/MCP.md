@@ -83,7 +83,7 @@ client that started it; it opens no network port.
 | `read`, `write` | Read or change a typed value |
 | `rtti_class` | The C++ class of the object at an address (MSVC or GCC/Clang RTTI), its base classes, and the classes its first bytes point to (read only) |
 | `rtti_classes` | A C++ game's classes by part of their name, from the RTTI in its program, with vtable and base classes: for games without an engine reflection system; without a text also `likely_player_classes` (read only) |
-| `rtti_objects` | The live objects of one class from `rtti_classes`, those the program points to first, and `static_pointers`: where the game's program keeps a pointer to one. A class with no object of its own gives those of the classes built on it (read only) |
+| `rtti_objects` | The live objects of one class from `rtti_classes`, those the program points to first, and `static_pointers`: where the game's program keeps a pointer to one; when there is none, `pointer_paths` (`[game.exe+X]+Y`, through one object the program points to). A class with no object of its own gives those of the classes built on it (read only) |
 | `rtti_classes` on Cyberpunk 2077 | The program has no class names: the classes come from the game's script file, with one class's fields when `find` is its whole name: names and types, and each field's offset when the running game's class records are found |
 | `console_ram` | The emulated console's RAM of a game running in an emulator, found (RetroArch's core is asked; the standalone emulators by their own memory) or placed by hand; the other `console_` tools use the console's own addresses |
 | `console_scan` | Search the console's RAM for a value as the console sees it; `next` narrows the earlier hits (read only) |

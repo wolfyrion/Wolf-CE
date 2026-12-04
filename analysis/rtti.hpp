@@ -116,6 +116,28 @@ std::vector<RttiStaticPointer> findStaticPointersTo(ProcessHandle& process,
                                                     const std::vector<std::pair<uintptr_t, uintptr_t>>& ranges,
                                                     const std::vector<uintptr_t>& objects, size_t limit = 200);
 
+/// A path from the program to an object that no place in the program points
+/// to directly: the program points to a holder (often another engine
+/// object), and the holder keeps the object's address `offset` bytes in.
+/// As a table address: "[game.exe+base.offset]+offset".
+struct RttiPointerPath {
+    RttiStaticPointer base;     // the program's place; base.object is the holder
+    uintptr_t object = 0;       // the object it leads to: one of those asked for
+    uint32_t offset = 0;        // where in the holder the object's address sits
+    std::string holderClass;    // the holder's class, when it has RTTI
+};
+/// One-step paths to `objects`: the places in writable memory that hold one
+/// of their addresses (at most 256), each read as a field up to `maxOffset`
+/// bytes into a holder, and the holders a place in `ranges` points to. The
+/// smallest offsets first, at most `limit` paths, one per holder place.
+std::vector<RttiPointerPath> findOneStepPathsTo(ProcessHandle& process,
+                                                const std::vector<std::pair<uintptr_t, uintptr_t>>& ranges,
+                                                const std::vector<uintptr_t>& objects, size_t limit = 8,
+                                                uint32_t maxOffset = 0x800);
+/// A path as a table address: "[game.exe+3D5DF38]+1A8" (the place's address
+/// when its module is not known).
+std::string rttiPathText(const RttiPointerPath& path);
+
 /// The classes of a Windows program read from its file on disk (.exe or
 /// .dll), without the game running: the file's sections are laid out as the
 /// loader would at the preferred image base and searched like a running
@@ -168,6 +190,7 @@ struct RttiObjectSet {
     std::vector<std::string> classNames;       // beside each object: its class when that is not the class asked for, else empty
     std::vector<RttiStaticPointer> statics;    // where the program points to them
     bool fromDerived = false;                  // the class has none of its own: these belong to classes built on it
+    std::vector<RttiPointerPath> paths;        // when no static pointer reaches any object: one-step paths to them
 };
 /// The objects of `cls`, those the program points to first. A class may
 /// have none of its own while a class built on it has the one that matters

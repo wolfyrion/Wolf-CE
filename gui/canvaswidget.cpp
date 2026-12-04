@@ -21,6 +21,7 @@ CanvasWidget::CanvasWidget(QWidget* parent) : QWidget(parent) {
 }
 
 void CanvasWidget::ensureImageSize() {
+    if (external_) return;
     QSize sz = size();
     if (sz.width() <= 0 || sz.height() <= 0) return;
     if (image_.size() != sz) {
@@ -42,67 +43,67 @@ void CanvasWidget::setFontFamily(const QString& fam)   { font_.setFamily(fam); }
 
 void CanvasWidget::drawLine(int x1, int y1, int x2, int y2) {
     ensureImageSize();
-    QPainter p(&image_);
+    QPainter p(&image());
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setPen(pen_);
     p.drawLine(x1, y1, x2, y2);
-    update();
+    changed();
 }
 
 void CanvasWidget::drawRect(int x, int y, int w, int h) {
     ensureImageSize();
-    QPainter p(&image_);
+    QPainter p(&image());
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setPen(pen_);
     p.setBrush(Qt::NoBrush);
     p.drawRect(x, y, w, h);
-    update();
+    changed();
 }
 
 void CanvasWidget::fillRect(int x, int y, int w, int h) {
     ensureImageSize();
-    QPainter p(&image_);
+    QPainter p(&image());
     p.fillRect(x, y, w, h, brush_);
-    update();
+    changed();
 }
 
 void CanvasWidget::drawText(int x, int y, const QString& text) {
     ensureImageSize();
-    QPainter p(&image_);
+    QPainter p(&image());
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setPen(pen_);
     p.setFont(font_);
     p.drawText(x, y, text);
-    update();
+    changed();
 }
 
 void CanvasWidget::drawPixel(int x, int y, const QColor& c) {
     ensureImageSize();
-    if (x < 0 || y < 0 || x >= image_.width() || y >= image_.height()) return;
-    image_.setPixelColor(x, y, c);
-    update();
+    if (x < 0 || y < 0 || x >= image().width() || y >= image().height()) return;
+    image().setPixelColor(x, y, c);
+    changed();
 }
 
 void CanvasWidget::drawEllipse(int x, int y, int w, int h) {
     ensureImageSize();
-    QPainter p(&image_);
+    QPainter p(&image());
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setPen(pen_);
     p.setBrush(brush_);
     p.drawEllipse(x, y, w, h);
-    update();
+    changed();
 }
 
 void CanvasWidget::clear() {
     ensureImageSize();
-    image_.fill(Qt::transparent);
-    update();
+    image().fill(Qt::transparent);
+    changed();
 }
 
 void CanvasWidget::paintEvent(QPaintEvent* /*ev*/) {
     QPainter p(this);
-    if (!image_.isNull())
-        p.drawImage(0, 0, image_);
+    if (!image().isNull())
+        p.drawImage(0, 0, image());
 }
 
 void CanvasWidget::resizeEvent(QResizeEvent* ev) {

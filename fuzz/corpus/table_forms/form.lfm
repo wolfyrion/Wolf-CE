@@ -1,0 +1,17 @@
+object UDF1: TCEForm
+  Left = 10
+  Caption = 'It''s'#13#10'mine' +
+    'x'
+  Ratio = 1.5
+  BorderIcons = [biSystemMenu]
+  Icon.Data = {ABCD}
+  object CEMemo1: TCEMemo
+    Lines.Strings = (
+      'first'
+      'second')
+    Columns = <
+      item
+        Caption = 'Name'
+      end>
+  end
+end

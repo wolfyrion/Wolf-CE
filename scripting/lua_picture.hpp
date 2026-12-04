@@ -12,6 +12,8 @@
 
 struct lua_State;
 
+namespace ce::gui { class CanvasWidget; }
+
 namespace ce {
 
 /// CE's TImage: draws its Picture, stretched (keeping the aspect ratio
@@ -36,5 +38,8 @@ void pushPicture(lua_State* L, std::shared_ptr<QImage> image, QWidget* owner);
 /// The image of the Picture or Bitmap (PNG, Jpeg, Icon) at `index`, or
 /// nullptr if the value is neither.
 std::shared_ptr<QImage> pictureImageAt(lua_State* L, int index);
+/// Pushes the Lua Canvas of `canvas` (lua_gui.cpp): a Bitmap's Canvas is
+/// one drawing on the bitmap's image.
+void pushLuaCanvas(lua_State* L, gui::CanvasWidget* canvas);
 
 } // namespace ce

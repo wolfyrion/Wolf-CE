@@ -17,6 +17,7 @@
 #include <memory>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace ce {
 
@@ -792,6 +793,65 @@ std::vector<RttiStaticPointer> findStaticPointersTo(ProcessHandle& process,
     return found;
 }
 
+std::vector<RttiPointerPath> findOneStepPathsTo(ProcessHandle& process,
+                                                const std::vector<std::pair<uintptr_t, uintptr_t>>& ranges,
+                                                const std::vector<uintptr_t>& objects, size_t limit, uint32_t maxOffset) {
+    std::vector<RttiPointerPath> paths;
+    if (objects.empty() || !limit) return paths;
+    const size_t width = process.pointerWidth() == 4 ? 4 : 8;
+    // The places in the heaps that hold an object's address (the search for
+    // first words finds any word that equals one of the values).
+    const std::vector<uintptr_t> places = findRttiObjects(process, objects, 256);
+    // Each place read as a field of a holder that begins up to maxOffset
+    // bytes before it: holder -> (place's object, offset), smallest offset kept.
+    std::unordered_map<uintptr_t, std::pair<uintptr_t, uint32_t>> holders;
+    for (const uintptr_t place : places) {
+        uint64_t value = 0;
+        auto read = process.read(place, &value, width);
+        if (!read || *read != width) continue;
+        for (uint32_t offset = 0; offset <= maxOffset && offset <= place; offset += static_cast<uint32_t>(width)) {
+            const uintptr_t holder = place - offset;
+            auto [it, added] = holders.emplace(holder, std::make_pair(static_cast<uintptr_t>(value), offset));
+            if (!added && offset < it->second.second) it->second = {static_cast<uintptr_t>(value), offset};
+        }
+    }
+    if (holders.empty()) return paths;
+    std::vector<uintptr_t> candidates;
+    candidates.reserve(holders.size());
+    for (const auto& entry : holders) candidates.push_back(entry.first);
+    // A holder at the object itself is not a step: that is the object's own field.
+    const std::unordered_set<uintptr_t> wanted(objects.begin(), objects.end());
+    auto statics = findStaticPointersTo(process, ranges, candidates, 4096);
+    statics.erase(std::remove_if(statics.begin(), statics.end(), [&](const RttiStaticPointer& p) { return wanted.count(p.object) != 0; }),
+                  statics.end());
+    std::stable_sort(statics.begin(), statics.end(), [&](const RttiStaticPointer& a, const RttiStaticPointer& b) {
+        const uint32_t oa = holders[a.object].second, ob = holders[b.object].second;
+        if (oa != ob) return oa < ob;
+        return a.module.empty() < b.module.empty();
+    });
+    RttiReader reader(process);
+    reader.setPointerSize(width);
+    for (const auto& pointer : statics) {
+        if (paths.size() >= limit) break;
+        RttiPointerPath path;
+        path.base = pointer;
+        path.object = holders[pointer.object].first;
+        path.offset = holders[pointer.object].second;
+        if (auto cls = reader.classOf(pointer.object)) path.holderClass = cls->name;
+        paths.push_back(std::move(path));
+    }
+    return paths;
+}
+
+std::string rttiPathText(const RttiPointerPath& path) {
+    char text[160];
+    if (path.base.module.empty())
+        std::snprintf(text, sizeof text, "[0x%lX]+%X", static_cast<unsigned long>(path.base.address), path.offset);
+    else
+        std::snprintf(text, sizeof text, "[%.100s+%lX]+%X", path.base.module.c_str(), static_cast<unsigned long>(path.base.offset), path.offset);
+    return text;
+}
+
 std::vector<uintptr_t> objectsWithStaticPointersFirst(const std::vector<uintptr_t>& objects, const std::vector<RttiStaticPointer>& statics) {
     std::vector<uintptr_t> ordered = objects;
     std::stable_partition(ordered.begin(), ordered.end(), [&](uintptr_t object) {
@@ -820,6 +880,14 @@ RttiObjectSet rttiObjectsOfClass(ProcessHandle& process, const std::vector<RttiC
     }
     set.statics = findStaticPointersTo(process, ranges, found, 400);
     set.objects = objectsWithStaticPointersFirst(found, set.statics);
+    // No place in the program points to any of them (a game that keeps its
+    // player in a manager object, or by handle): one step through a holder.
+    if (set.statics.empty() && !found.empty()) {
+        set.paths = findOneStepPathsTo(process, ranges, found, 8);
+        std::stable_partition(set.objects.begin(), set.objects.end(), [&](uintptr_t object) {
+            return std::any_of(set.paths.begin(), set.paths.end(), [&](const RttiPointerPath& path) { return path.object == object; });
+        });
+    }
     set.classNames.resize(set.objects.size());
     if (set.fromDerived) {
         const size_t width = process.pointerWidth() == 4 ? 4 : 8;

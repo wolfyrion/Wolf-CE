@@ -1111,6 +1111,16 @@ void MainWindow::buildAddressList() {
     // Lua saveTable and generateTrainer take the table Save Table writes
     // (structures, symbols, files, the table's Lua), not just the list.
     luaEngine_.setTableBuilder([this] { return buildCheatTable(); });
+    // A table's openProcess('game') attaches the window, as in CE: the address
+    // list, the memory view and the scans then work on that game too.
+    luaEngine_.setOpenProcessHandler([this](int pid, const std::string& name) {
+        if (process_ && currentPid_ == pid) {   // already this game: only the table's hooks
+            QTimer::singleShot(0, this, [this, pid, name] { if (process_ && currentPid_ == pid) luaEngine_.notifyProcessOpened(name); });
+            return true;
+        }
+        attachToPid(static_cast<pid_t>(pid), QString::fromStdString(name));
+        return process_ && currentPid_ == pid;
+    });
     // One symbol table for table Lua, Auto Assembler records and the Lua
     // console: a name one script registers (registersymbol, registerSymbol)
     // is visible to the others, as in CE. Before, the engine only shared it

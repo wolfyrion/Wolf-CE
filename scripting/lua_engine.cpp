@@ -813,18 +813,36 @@ void LuaEngine::setTableSections(const std::string& xml) {
     lua_setfield(L_, LUA_REGISTRYINDEX, "cecore.tableSectionsChanged");
 }
 
-std::optional<std::string> LuaEngine::changedTableSections() const {
-    if (!L_) return std::nullopt;
-    lua_getfield(L_, LUA_REGISTRYINDEX, "cecore.tableSectionsChanged");
-    const bool changed = lua_toboolean(L_, -1);
-    lua_pop(L_, 1);
+// One of the table's raw parts kept in the registry under `key`, with a
+// flag `key`Changed the table's Lua sets when it changes it.
+static std::optional<std::string> changedRegistryText(lua_State* L, const char* key) {
+    if (!L) return std::nullopt;
+    const std::string flag = std::string(key) + "Changed";
+    lua_getfield(L, LUA_REGISTRYINDEX, flag.c_str());
+    const bool changed = lua_toboolean(L, -1);
+    lua_pop(L, 1);
     if (!changed) return std::nullopt;
-    lua_getfield(L_, LUA_REGISTRYINDEX, "cecore.tableSections");
+    lua_getfield(L, LUA_REGISTRYINDEX, key);
     size_t length = 0;
-    const char* text = lua_tolstring(L_, -1, &length);
+    const char* text = lua_tolstring(L, -1, &length);
     std::string out = text ? std::string(text, length) : std::string();
-    lua_pop(L_, 1);
+    lua_pop(L, 1);
     return out;
+}
+
+std::optional<std::string> LuaEngine::changedTableSections() const {
+    return changedRegistryText(L_, "cecore.tableSections");
+}
+
+void LuaEngine::setTableForms(const std::string& xml) {
+    lua_pushlstring(L_, xml.data(), xml.size());
+    lua_setfield(L_, LUA_REGISTRYINDEX, "cecore.tableForms");
+    lua_pushboolean(L_, 0);
+    lua_setfield(L_, LUA_REGISTRYINDEX, "cecore.tableFormsChanged");
+}
+
+std::optional<std::string> LuaEngine::changedTableForms() const {
+    return changedRegistryText(L_, "cecore.tableForms");
 }
 
 } // namespace ce

@@ -177,6 +177,16 @@ int l_openProcess(lua_State* L) {
     }
     if (pid > 0) {
         auto* engine = LuaEngine::instanceFromState(L);
+        if (engine && engine->openProcessHandler()) {
+            // The window attaches (and calls the table's hooks once it has).
+            if (engine->openProcessHandler()(static_cast<int>(pid), parseProcessId(nameOrPid) > 0 ? std::string() : std::string(nameOrPid))) {
+                lua_pushinteger(L, pid);
+                return 1;
+            }
+            lua_pushnil(L);
+            lua_pushfstring(L, "openProcess: could not open process %d", static_cast<int>(pid));
+            return 2;
+        }
         if (engine) {
             os::LinuxProcessEnumerator enumerator;
             auto proc = enumerator.open(pid);

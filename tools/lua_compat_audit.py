@@ -27,6 +27,7 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 
 # Globals, with "!" before the Windows-only stubs (ce_unavailable_on_linux),
@@ -114,6 +115,7 @@ MAKERS = {
     "CustomType": "registerCustomTypeLua('WolfAuditType', 4, function() return 0 end, function() return {0, 0, 0, 0} end)",
     "FoundList": "createFoundList(createMemScan())", "Memoryview": "MV",
     "Disassemblerview": "MV.DisassemblerView", "Hexadecimal": "MV.HexadecimalView",
+    "OrderedList": "MV.HexadecimalView.History",
     "Thread": "createThreadSuspended(function() end)", "CriticalSection": "createCriticalSection()",
     "Event": "createEvent()", "Semaphore": "createSemaphore(1)",
     "MultiReadExclusiveWriteSynchronizer": "createMultiReadExclusiveWriteSynchronizer()",
@@ -121,8 +123,29 @@ MAKERS = {
     "TfrmLuaEngine": "getLuaEngine()", "Internet": "getInternet()", "structure": "createStructure('audit')",
     "StructureElement": "createStructure('audit').addElement()||createStructure('audit'):addElement()", "GenericHotkey": "createHotkey(function() end, 0x70)",
     "DissectCode": "getDissectCode()", "Diagram": "createDiagram(F)", "xmplayer": "xmplayer",
-    "TableFile": "createTableFile and nil", "CommonDialog": "createOpenDialog(F)",
+    "CommonDialog": "createOpenDialog(F)",
     "FileDialog": "createOpenDialog(F)",
+    # Made from other objects: a diagram's blocks and links, the image
+    # classes a bitmap is built on, the SQL objects and what they hold.
+    "DiagramBlock": "createDiagram(F).createBlock()",
+    "DiagramLink": "(function() local d = createDiagram(F) return d.addConnection(d.createBlock(), d.createBlock()) end)()",
+    "Graphic": "createBitmap(8, 8)", "RasterImage": "createBitmap(8, 8)",
+    "SynEdit": "createSynEdit(F)", "MarkDownViewer": "createMarkDownViewer(F)",
+    "VirtualStringTree": "createVirtualStringTree(F)", "CEServerInterface": "getCEServerInterface()",
+    "SQLQuery": "createSQLQuery()", "CustomSQLQuery": "createSQLQuery()", "CustomBufDataset": "createSQLQuery()",
+    "DBDataset": "createSQLQuery()", "Dataset": "createSQLQuery()",
+    "Fields": "createSQLQuery().Fields", "Params": "createSQLQuery().Params",
+    "SQLTransaction": "createSQLTransaction()", "DBTransaction": "createSQLTransaction()",
+    # Made from a query with a row, a pipe, a socket and the other creators.
+    "Field": "(function() local c = createSQLite3Connection() c.DatabaseName = ':memory:' local q = createSQLQuery() "
+             "q.SQLConnection = c q.SQL = 'select 1 as a' q:open() return q.Fields[0] end)()",
+    "Param": "(function() local q = createSQLQuery() q.SQL = 'select :a' return q:paramByName('a') end)()",
+    "LuaPipe": "createPipe('wolfce-audit-pipe')", "LuaPipeServer": "createPipe('wolfce-audit-pipe2')",
+    "LuaServerSocket": "createServerSocket(0, true)", "RemoteExecutor": "createRemoteExecutor()",
+    "CECustomButton": "createCECustomButton(F)",
+    "Header": "createVirtualStringTree(F).Header",
+    "VirtualTreeColunmns": "createVirtualStringTree(F).Header.Columns",
+    "VirtualTreeColumn": "createVirtualStringTree(F).Header.Columns.add('x')",
 }
 
 PROBE = r"""
@@ -131,6 +154,9 @@ F = createForm(false)
 pcall(function() LV = createListView(F) end)
 pcall(function() TV = createTreeView(F) end)
 pcall(function() PC = createPageControl(F) end)
+-- The memory view needs an open process: a sleep the audit started
+-- (Wolf CE does not open itself from Lua).
+pcall(function() if AUDIT_TARGET_PID then openProcess(AUDIT_TARGET_PID) end end)
 pcall(function() MV = getMemoryViewForm() end)
 local function probe(cls, expr, members)
   local obj
@@ -214,7 +240,14 @@ def all_members(classes, name, seen=None):
 
 def gui_class_probe(build, classes):
     """Run the probe in the GUI; returns {class: None (cannot create) or {member: bool}}."""
-    lua = [PROBE]
+    # A process for the memory view to show, ended after the probe. It lets
+    # any process read it (PR_SET_PTRACER_ANY), as wolfce is not its parent
+    # and Yama's ptrace_scope 1 would refuse.
+    target = subprocess.Popen([sys.executable, "-c",
+                               "import ctypes, time\n"
+                               "ctypes.CDLL(None).prctl(0x59616d61, ctypes.c_ulong(-1 & 0xffffffffffffffff), 0, 0, 0)\n"
+                               "time.sleep(60)"])
+    lua = [f"AUDIT_TARGET_PID = {target.pid}", PROBE]
     for name in sorted(classes):
         if name not in MAKERS:
             continue
@@ -235,6 +268,8 @@ def gui_class_probe(build, classes):
         except subprocess.TimeoutExpired:
             pass
         text = pathlib.Path(result).read_text() if os.path.exists(result) else ""
+    target.kill()
+    target.wait()
     found = {}
     for row in text.splitlines():
         parts = row.split("\t")
@@ -265,7 +300,13 @@ def bound_names(source_root):
     root = pathlib.Path(source_root)
     for path in (list(root.glob("scripting/*.cpp")) + list(root.glob("scripting/*.inc"))
                  + list(root.glob("gui/lua*.cpp"))):
-        names.update(re.findall(r'"([A-Za-z_]\w*)"', path.read_text(encoding="utf-8", errors="replace")))
+        text = path.read_text(encoding="utf-8", errors="replace")
+        names.update(re.findall(r'"([A-Za-z_]\w*)"', text))
+        # The Lua preludes in the C++ files: names in single quotes (an
+        # event's name) and the properties a getter answers (getSQLConnection
+        # = function...), which read nil until they are set.
+        names.update(re.findall(r"'([A-Za-z_]\w+)'", text))
+        names.update(re.findall(r"\bget([A-Z]\w*)\s*=\s*function", text))
     return names
 
 

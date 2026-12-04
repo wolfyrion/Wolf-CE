@@ -14,6 +14,7 @@ namespace ce { void markLuaStateStart(struct lua_State* L); }
 #include "gui/code_editor.hpp"
 #include "scripting/lua_picture.hpp"
 #include "core/table_forms.hpp"
+#include "gui/view_events.hpp"
 
 extern "C" {
 #include <lua.h>
@@ -65,6 +66,7 @@ extern "C" {
 #include <QClipboard>
 #include <QEventLoop>
 #include <QMetaObject>
+#include <QMetaProperty>
 #include <QEvent>
 #include <QFont>
 #include <QCalendarWidget>
@@ -1552,6 +1554,264 @@ static int calendar_getDateLocalFormat(lua_State* L) {
     return 1;
 }
 
+// ── The Memory Viewer for table Lua ──
+// CE's Memoryview (getMemoryViewForm()), with its DisassemblerView and
+// HexadecimalView. The panes publish CE's members as Qt properties and
+// methods, so this file reaches them by name and needs not link them.
+static bool isMemoryViewer(QWidget* w) { return w && w->inherits("ce::gui::MemoryBrowser"); }
+static bool isViewerPane(QWidget* w) { return w && (w->inherits("ce::gui::HexView") || w->inherits("ce::gui::DisasmView")); }
+static QWidget* viewerPane(QWidget* viewer, const char* className) {
+    for (auto* child : viewer->findChildren<QWidget*>())
+        if (child->inherits(className)) return child;
+    return nullptr;
+}
+
+static int memoryViewer_marked(lua_State* L, const char* name) {
+    QWidget* w = liveWidget(L, 1);
+    const qulonglong address = lua_gettop(L) >= 2 ? static_cast<qulonglong>(luaL_checkinteger(L, 2)) : 0;
+    bool marked = false;
+    if (!strcmp(name, "isMarkedAddress"))
+        QMetaObject::invokeMethod(w, name, Qt::DirectConnection, Q_RETURN_ARG(bool, marked), Q_ARG(qulonglong, address));
+    else if (!strcmp(name, "clearMarkedAddresses"))
+        QMetaObject::invokeMethod(w, name, Qt::DirectConnection);
+    else
+        QMetaObject::invokeMethod(w, name, Qt::DirectConnection, Q_ARG(qulonglong, address));
+    if (strcmp(name, "isMarkedAddress")) return 0;
+    lua_pushboolean(L, marked);
+    return 1;
+}
+static int memoryViewer_addMarkedAddress(lua_State* L) { return memoryViewer_marked(L, "addMarkedAddress"); }
+static int memoryViewer_removeMarkedAddress(lua_State* L) { return memoryViewer_marked(L, "removeMarkedAddress"); }
+static int memoryViewer_clearMarkedAddresses(lua_State* L) { return memoryViewer_marked(L, "clearMarkedAddresses"); }
+static int memoryViewer_isMarkedAddress(lua_State* L) { return memoryViewer_marked(L, "isMarkedAddress"); }
+
+// The function of the selected instruction, one line per instruction in
+// disassemble()'s form ("address - bytes - opcode : extra"): from the start
+// of the symbol it is in (else the selected instruction) to its first return.
+static int memoryViewer_disassembleSelectedFunction(lua_State* L) {
+    QWidget* pane = viewerPane(liveWidget(L, 1), "ce::gui::DisasmView");
+    const lua_Integer selected = pane ? static_cast<lua_Integer>(pane->property("SelectedAddress").toULongLong()) : 0;
+    if (!selected) { lua_pushnil(L); lua_pushliteral(L, "no instruction is selected"); return 2; }
+    static const char* chunk =
+        "local selected = ...\n"
+        "local start = selected\n"
+        "local name = getNameFromAddress(selected) or ''\n"
+        "local offset = name:find('!', 1, true) and name:match('%+0x(%x+)$')\n"
+        "if offset then start = selected - tonumber(offset, 16) end\n"
+        "local lines, address = {}, start\n"
+        "for _ = 1, 4096 do\n"
+        "  local line, size = disassemble(address)\n"
+        "  if not line or not size or size <= 0 then break end\n"
+        "  lines[#lines + 1] = line\n"
+        "  address = address + size\n"
+        "  local _, _, text = splitDisassembledString(line)\n"
+        "  local opcode = text:match('^(%S+)')\n"
+        "  if address > selected and (opcode == 'ret' or opcode == 'retn' or opcode == 'retf') then break end\n"
+        "end\n"
+        "return table.concat(lines, '\\n')\n";
+    if (luaL_loadbuffer(L, chunk, strlen(chunk), "=disassembleSelectedFunction") != LUA_OK) return lua_error(L);
+    lua_pushinteger(L, selected);
+    lua_call(L, 1, 1);
+    return 1;
+}
+
+// One hook per pane calls the table's OnAddressChange, OnByteSelect and
+// OnSelectionChange with (pane, address[, address2]).
+static void ensureViewEventHook(QWidget* pane) {
+    if (pane->property("ceViewEvents").isValid()) return;
+    ce::gui::ViewEventHook hook = [](QObject* object, const char* event, uint64_t a, uint64_t b) {
+        auto* widget = qobject_cast<QWidget*>(object);
+        const QVariant ref = object->property((QByteArray("ce") + event + "Ref").constData());
+        if (!guiLuaState || !widget || !ref.isValid() || ce::longCallActive()) return;
+        lua_rawgeti(guiLuaState, LUA_REGISTRYINDEX, ref.toInt());
+        pushWidget(guiLuaState, widget);
+        lua_pushinteger(guiLuaState, static_cast<lua_Integer>(a));
+        int args = 2;
+        if (strcmp(event, "OnAddressChange")) { lua_pushinteger(guiLuaState, static_cast<lua_Integer>(b)); args = 3; }
+        if (lua_pcall(guiLuaState, args, 0, 0) != LUA_OK) {
+            const char* err = lua_tostring(guiLuaState, -1);
+            std::fprintf(stderr, "[CE Lua GUI] %s error: %s\n", event, err ? err : "unknown error");
+            ce::reportLuaCallbackError(err ? err : "unknown error");
+            lua_pop(guiLuaState, 1);
+        }
+    };
+    pane->setProperty("ceViewEvents", QVariant::fromValue(hook));
+}
+
+// The hex pane's text hooks: fn(sender, address, text) returns the text to draw.
+static void ensureViewTextHook(QWidget* pane) {
+    if (pane->property("ceViewText").isValid()) return;
+    ce::gui::ViewTextHook hook = [](QObject* object, const char* event, uint64_t address, const QString& text) -> QString {
+        auto* widget = qobject_cast<QWidget*>(object);
+        const QVariant ref = object->property((QByteArray("ce") + event + "Ref").constData());
+        if (!guiLuaState || !widget || !ref.isValid() || ce::longCallActive()) return text;
+        lua_rawgeti(guiLuaState, LUA_REGISTRYINDEX, ref.toInt());
+        pushWidget(guiLuaState, widget);
+        lua_pushinteger(guiLuaState, static_cast<lua_Integer>(address));
+        lua_pushstring(guiLuaState, text.toUtf8().constData());
+        if (lua_pcall(guiLuaState, 3, 1, 0) != LUA_OK) {
+            const char* err = lua_tostring(guiLuaState, -1);
+            std::fprintf(stderr, "[CE Lua GUI] %s error: %s\n", event, err ? err : "unknown error");
+            ce::reportLuaCallbackError(err ? err : "unknown error");
+            lua_pop(guiLuaState, 1);
+            // One report, not one a byte: the hook is dropped after an error.
+            const QVariant old = object->property((QByteArray("ce") + event + "Ref").constData());
+            if (old.isValid()) unrefCallback(old.toInt());
+            object->setProperty((QByteArray("ce") + event + "Ref").constData(), QVariant());
+            return text;
+        }
+        QString result = lua_type(guiLuaState, -1) == LUA_TSTRING ? QString::fromUtf8(lua_tostring(guiLuaState, -1)) : text;
+        lua_pop(guiLuaState, 1);
+        return result;
+    };
+    pane->setProperty("ceViewText", QVariant::fromValue(hook));
+}
+static bool isTextHook(QWidget* w, const char* key) {
+    return w->inherits("ce::gui::HexView") && (!strcmp(key, "OnValueRender") || !strcmp(key, "OnCharacterRender"));
+}
+
+static bool isViewEvent(QWidget* w, const char* key) {
+    if (isTextHook(w, key)) return true;
+    if (w->inherits("ce::gui::HexView")) return !strcmp(key, "OnAddressChange") || !strcmp(key, "OnByteSelect");
+    return !strcmp(key, "OnSelectionChange");
+}
+
+// CE's OrderedList over a Memory Viewer's back history (HexadecimalView.History):
+// Count, push(address), pop() and peek(); nil from pop and peek when empty.
+static QWidget* historyViewer(lua_State* L) {
+    lua_getfield(L, 1, "__viewer");
+    QWidget* viewer = liveWidget(L, -1);
+    lua_pop(L, 1);
+    return viewer;
+}
+static int history_call(lua_State* L, const char* name) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    QWidget* viewer = historyViewer(L);
+    if (!strcmp(name, "historyPush")) {
+        QMetaObject::invokeMethod(viewer, name, Qt::DirectConnection, Q_ARG(qulonglong, static_cast<qulonglong>(luaL_checkinteger(L, 2))));
+        return 0;
+    }
+    int count = 0;
+    QMetaObject::invokeMethod(viewer, "historyCount", Qt::DirectConnection, Q_RETURN_ARG(int, count));
+    if (!count) { lua_pushnil(L); return 1; }
+    qulonglong value = 0;
+    QMetaObject::invokeMethod(viewer, name, Qt::DirectConnection, Q_RETURN_ARG(qulonglong, value));
+    lua_pushinteger(L, static_cast<lua_Integer>(value));
+    return 1;
+}
+static int history_push(lua_State* L) { return history_call(L, "historyPush"); }
+static int history_pop(lua_State* L) { return history_call(L, "historyPop"); }
+static int history_peek(lua_State* L) { return history_call(L, "historyPeek"); }
+static int history_index(lua_State* L) {
+    const char* key = luaL_checkstring(L, 2);
+    if (!strcmp(key, "Count")) {
+        int count = 0;
+        QMetaObject::invokeMethod(historyViewer(L), "historyCount", Qt::DirectConnection, Q_RETURN_ARG(int, count));
+        lua_pushinteger(L, count);
+        return 1;
+    }
+    if (!strcmp(key, "ClassName")) { lua_pushliteral(L, "TOrderedList"); return 1; }
+    lua_pushnil(L);
+    return 1;
+}
+static void pushViewerHistory(lua_State* L, QWidget* viewer) {
+    lua_newtable(L);
+    pushWidget(L, viewer);
+    lua_setfield(L, -2, "__viewer");
+    // obj.push(x) and obj:push(x) both: the functions take the list first,
+    // so the dot form is bound to it here.
+    for (auto [name, f] : {std::pair<const char*, lua_CFunction>{"push", history_push}, {"pop", history_pop}, {"peek", history_peek}}) {
+        lua_pushvalue(L, -1);
+        lua_pushcclosure(L, f, 0);
+        lua_pushcclosure(L, [](lua_State* L) -> int {
+            // Called as list.f(...) or list:f(...): put the list first once.
+            const bool colon = lua_gettop(L) >= 1 && lua_rawequal(L, 1, lua_upvalueindex(1));
+            if (!colon) { lua_pushvalue(L, lua_upvalueindex(1)); lua_insert(L, 1); }
+            lua_pushvalue(L, lua_upvalueindex(2));
+            lua_insert(L, 1);
+            lua_call(L, lua_gettop(L) - 1, LUA_MULTRET);
+            return lua_gettop(L);
+        }, 2);
+        lua_setfield(L, -2, name);
+    }
+    lua_newtable(L);
+    lua_pushcfunction(L, history_index);
+    lua_setfield(L, -2, "__index");
+    lua_setmetatable(L, -2);
+}
+
+static int memoryViewerIndex(lua_State* L, QWidget* w, const char* key) {
+    auto method = [&](lua_CFunction f) { lua_pushcfunction(L, f); return 1; };   // bound by widget_index
+    if (isMemoryViewer(w)) {
+        if (!strcmp(key, "DisassemblerView") || !strcmp(key, "HexadecimalView")) {
+            QWidget* pane = viewerPane(w, key[0] == 'D' ? "ce::gui::DisasmView" : "ce::gui::HexView");
+            if (pane) pushWidget(L, pane); else lua_pushnil(L);
+            return 1;
+        }
+        if (!strcmp(key, "addMarkedAddress")) return method(memoryViewer_addMarkedAddress);
+        if (!strcmp(key, "removeMarkedAddress")) return method(memoryViewer_removeMarkedAddress);
+        if (!strcmp(key, "clearMarkedAddresses")) return method(memoryViewer_clearMarkedAddresses);
+        if (!strcmp(key, "isMarkedAddress")) return method(memoryViewer_isMarkedAddress);
+        if (!strcmp(key, "disassembleSelectedFunction")) return method(memoryViewer_disassembleSelectedFunction);
+        if (!strcmp(key, "ClassName")) { lua_pushliteral(L, "TMemoryBrowser"); return 1; }
+        return -1;
+    }
+    if (!isViewerPane(w)) return -1;
+    if (!strcmp(key, "ClassName")) {
+        lua_pushstring(L, w->inherits("ce::gui::HexView") ? "THexView" : "TDisassemblerview");
+        return 1;
+    }
+    if (!strcmp(key, "History") && w->inherits("ce::gui::HexView")) {
+        QWidget* viewer = w->window();
+        if (isMemoryViewer(viewer)) pushViewerHistory(L, viewer); else lua_pushnil(L);
+        return 1;
+    }
+    if (isViewEvent(w, key)) {
+        const QVariant ref = w->property((QByteArray("ce") + key + "Ref").constData());
+        if (ref.isValid()) lua_rawgeti(L, LUA_REGISTRYINDEX, ref.toInt()); else lua_pushnil(L);
+        return 1;
+    }
+    // CE's members, which the pane declares itself (not those of its Qt bases).
+    const QMetaObject* meta = w->metaObject();
+    const int index = meta->indexOfProperty(key);
+    if (index < QAbstractScrollArea::staticMetaObject.propertyCount()) return -1;
+    const QVariant value = meta->property(index).read(w);
+    switch (value.typeId()) {
+        case QMetaType::Bool: lua_pushboolean(L, value.toBool()); break;
+        case QMetaType::QString: lua_pushstring(L, value.toString().toUtf8().constData()); break;
+        default: lua_pushinteger(L, static_cast<lua_Integer>(value.toULongLong())); break;
+    }
+    return 1;
+}
+
+static bool memoryViewerNewIndex(lua_State* L, QWidget* w, const char* key) {
+    if (!isViewerPane(w)) return false;
+    if (isViewEvent(w, key)) {
+        const QByteArray name = QByteArray("ce") + key + "Ref";
+        if (const QVariant old = w->property(name.constData()); old.isValid()) unrefCallback(old.toInt());
+        if (lua_isnil(L, 3)) { w->setProperty(name.constData(), QVariant()); w->update(); return true; }
+        luaL_checktype(L, 3, LUA_TFUNCTION);
+        w->setProperty(name.constData(), storeCallback(L, 3));
+        if (isTextHook(w, key)) ensureViewTextHook(w); else ensureViewEventHook(w);
+        w->update();
+        return true;
+    }
+    const QMetaObject* meta = w->metaObject();
+    const int index = meta->indexOfProperty(key);
+    if (index < QAbstractScrollArea::staticMetaObject.propertyCount()) return false;
+    QMetaProperty property = meta->property(index);
+    if (!property.isWritable()) { luaL_error(L, "%s is read-only", key); return true; }
+    QVariant value;
+    switch (property.typeId()) {
+        case QMetaType::Bool: value = static_cast<bool>(lua_toboolean(L, 3)); break;
+        case QMetaType::QString: value = QString::fromUtf8(luaL_checkstring(L, 3)); break;
+        case QMetaType::Int: value = static_cast<int>(luaL_checkinteger(L, 3)); break;
+        default: value = static_cast<qulonglong>(luaL_checkinteger(L, 3)); break;
+    }
+    property.write(w, value);
+    return true;
+}
+
 static int imageCalendarIndex(lua_State* L, QWidget* w, const char* key) {
     auto method = [&](lua_CFunction f) { lua_pushcfunction(L, f); return 1; };   // bound by widget_index
     if (auto* image = dynamic_cast<ce::LuaImageWidget*>(w)) {
@@ -2842,6 +3102,35 @@ static int l_form_saveToStream(lua_State* L) {   // (form, stream): the text wri
     return 0;
 }
 
+// form.saveCurrentStateAsDesign(): the form as it is now becomes the design
+// the table keeps (its <Forms> entry of the form's name), saved with the
+// table. What the state does not say (a font, a control Wolf CE does not
+// model) is kept from the stored design (ce::withTableForm). True, or nil
+// and why.
+static int l_form_saveCurrentStateAsDesign(lua_State* L) {
+    auto* w = liveWidget(L, 1);
+    const std::string name = (w->objectName().isEmpty() ? QStringLiteral("UDF1") : w->objectName()).toStdString();
+    const QByteArray text = formLfm(w);
+    lua_getfield(L, LUA_REGISTRYINDEX, "cecore.tableForms");
+    size_t length = 0;
+    const char* forms = lua_tolstring(L, -1, &length);
+    const std::string xml = forms ? std::string(forms, length) : std::string();
+    lua_pop(L, 1);
+    std::string error;
+    auto changed = ce::withTableForm(xml, name, "TCEForm", text.toStdString(), &error);
+    if (!changed) {
+        lua_pushnil(L);
+        lua_pushstring(L, ("saveCurrentStateAsDesign: " + error).c_str());
+        return 2;
+    }
+    lua_pushlstring(L, changed->data(), changed->size());
+    lua_setfield(L, LUA_REGISTRYINDEX, "cecore.tableForms");
+    lua_pushboolean(L, 1);
+    lua_setfield(L, LUA_REGISTRYINDEX, "cecore.tableFormsChanged");
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 // createFormFromFile(path): the form of a Lazarus .LFM text file, hidden
 // until shown; its controls are found by Name (form.Button1) and its event
 // handlers are the global Lua functions the file names.
@@ -3028,6 +3317,17 @@ static int widgetCommonIndex(lua_State* L, LuaWidget* lw, QWidget* w, const char
     if (!strcmp(key, "Tag")) { lua_pushinteger(L, w->property("ceTag").toLongLong()); return 1; }
     if (!strcmp(key, "ModalResult")) { lua_pushinteger(L, w->property("ceModalResult").toInt()); return 1; }
     if (!strcmp(key, "ClassName")) { lua_pushstring(L, w->metaObject()->className()); return 1; }
+    // Object's fieldAddress, methodAddress and methodName give addresses in
+    // CE's own memory, of its Pascal classes; Wolf CE's controls are Qt
+    // objects with no such addresses: nil and why.
+    if (!strcmp(key, "fieldAddress") || !strcmp(key, "methodAddress") || !strcmp(key, "methodName")) {
+        lua_pushcfunction(L, [](lua_State* L) -> int {
+            lua_pushnil(L);
+            lua_pushliteral(L, "Wolf CE's controls are Qt objects: they have no Pascal field or method addresses");
+            return 2;
+        });
+        return 1;
+    }
     if (!strcmp(key, "Owner")) { if (auto* p = w->parentWidget()) pushWidget(L, p); else lua_pushnil(L); return 1; }
     if (!strcmp(key, "ControlCount") || !strcmp(key, "ComponentCount")) {
         lua_pushinteger(L, childControls(w).size());
@@ -3255,6 +3555,7 @@ static int widget_index_raw(lua_State* L) {
     if (int pushed = listViewIndex(L, w, key); pushed >= 0) return pushed;
     if (int pushed = tier2Index(L, w, key, false); pushed >= 0) return pushed;
     if (int pushed = imageCalendarIndex(L, w, key); pushed >= 0) return pushed;
+    if (int pushed = memoryViewerIndex(L, w, key); pushed >= 0) return pushed;
     if (int pushed = controlMemberIndex(L, w, key); pushed >= 0) return pushed;
 
     if (!strcmp(key, "Caption") || !strcmp(key, "Text")) {
@@ -3364,6 +3665,10 @@ static int widget_index_raw(lua_State* L) {
         else lua_pushcfunction(L, l_form_saveToStream);
         return 1;
     }
+    if (w->isWindow() && !lw->timer && !strcmp(key, "saveCurrentStateAsDesign")) {
+        lua_pushcfunction(L, l_form_saveCurrentStateAsDesign);
+        return 1;
+    }
     if (!strcmp(key, "centerScreen") || !strcmp(key, "Centered")) {
         lua_pushcfunction(L, [](lua_State* L) -> int {
             auto* w = liveWidget(L, 1);
@@ -3466,6 +3771,7 @@ static int widget_newindex(lua_State* L) {
     if (listViewNewIndex(L, w, key)) return 0;
     if (tier2NewIndex(L, w, key)) return 0;
     if (imageCalendarNewIndex(L, w, key)) return 0;
+    if (memoryViewerNewIndex(L, w, key)) return 0;
     if (controlMemberNewIndex(L, w, key)) return 0;
 
     // control.Font = font (from createFont or another control): copies the
@@ -4214,6 +4520,8 @@ static void pushCanvasFor(lua_State* L, ce::gui::CanvasWidget* canvas) {
     ref->data = new LuaCanvas{canvas};
 }
 
+void pushLuaCanvas(lua_State* L, gui::CanvasWidget* canvas) { pushCanvasFor(L, canvas); }
+
 static QObject* paintBoxFilter() {
     struct Filter : QObject {
         bool eventFilter(QObject* target, QEvent* event) override {
@@ -4392,8 +4700,43 @@ function createDiagram(owner)
     end
   end
   box.OnPaint = paint
+  -- A method callable as o.f(...) and o:f(...).
+  local function method(o, fn)
+    return function(first, ...)
+      if first == o then return fn(...) end
+      return fn(first, ...)
+    end
+  end
+  local function segmentsCross(ax, ay, bx, by, cx, cy, dx, dy)
+    local function orient(px, py, qx, qy, rx, ry) local v = (qx - px) * (ry - py) - (qy - py) * (rx - px) return v > 0 and 1 or v < 0 and -1 or 0 end
+    local o1, o2 = orient(ax, ay, bx, by, cx, cy), orient(ax, ay, bx, by, dx, dy)
+    local o3, o4 = orient(cx, cy, dx, dy, ax, ay), orient(cx, cy, dx, dy, bx, by)
+    return o1 ~= o2 and o3 ~= o4
+  end
   d.createBlock = function()
-    local b = {Caption = "", X = 10 + 20 * #blocks, Y = 10 + 20 * #blocks, Width = 120, Height = 60, Visible = true, Strings = {}, Data = nil}
+    local b = {Caption = "", X = 10 + 20 * #blocks, Y = 10 + 20 * #blocks, Width = 120, Height = 60, Visible = true, Strings = {}, Data = nil,
+               AutoSide = false, AutoSideDistance = 1, AutoSize = false, DragBody = true, Name = "", ShowHeader = true, Tag = 0,
+               TextColor = 0x000000}
+    -- BackgroundColor follows the diagram's BlockBackground until set; Owner is the diagram.
+    setmetatable(b, {__index = function(_, k)
+      if k == "BackgroundColor" then return d.__fields.BlockBackground end
+      if k == "Owner" then return d end
+    end})
+    b.getLinks = method(b, function()
+      local own = {}
+      for _, l in ipairs(links) do if l.Source.Block == b or l.Destination.Block == b then own[#own + 1] = l end end
+      return own
+    end)
+    b.overlapsWith = method(b, function(other)
+      return b.X < other.X + other.Width and other.X < b.X + b.Width and b.Y < other.Y + other.Height and other.Y < b.Y + b.Height
+    end)
+    b.intersectsWithLine = method(b, function(x1, y1, x2, y2)
+      local l, t, r, bo = b.X, b.Y, b.X + b.Width, b.Y + b.Height
+      local function inside(x, y) return x >= l and x <= r and y >= t and y <= bo end
+      if inside(x1, y1) or inside(x2, y2) then return true end
+      return segmentsCross(x1, y1, x2, y2, l, t, r, t) or segmentsCross(x1, y1, x2, y2, r, t, r, bo) or
+             segmentsCross(x1, y1, x2, y2, l, bo, r, bo) or segmentsCross(x1, y1, x2, y2, l, t, l, bo)
+    end)
     b.destroy = function()
       for i, o in ipairs(blocks) do if o == b then table.remove(blocks, i) break end end
       for i = #links, 1, -1 do if links[i].Source.Block == b or links[i].Destination.Block == b then table.remove(links, i) end end
@@ -4409,7 +4752,28 @@ function createDiagram(owner)
       if type(x) == "table" and x.Block then return {Block = x.Block, Side = x.Side or default, Position = x.Position or 0} end
       return {Block = x, Side = default, Position = 0}
     end
-    local l = {Source = described(source, 2), Destination = described(destination, 1), Visible = true}
+    local l = {Source = described(source, 2), Destination = described(destination, 1), Visible = true,
+               ArrowStyles = "[asDestination]", Linethickness = 1, Name = "", Tag = 0, Points = {}}
+    -- CE's names for the two ends, and the bend points the line passes.
+    setmetatable(l, {__index = function(_, k)
+      if k == "OriginBlock" then return l.Source.Block elseif k == "DestinationBlock" then return l.Destination.Block
+      elseif k == "OriginDescriptor" then return l.Source elseif k == "DestinationDescriptor" then return l.Destination
+      elseif k == "PointCount" then return #l.Points elseif k == "LineColor" then return d.__fields.LineColor end
+    end})
+    l.addPoint = method(l, function(x, y, index)
+      local point = {x = x, y = y, X = x, Y = y}
+      if index and index >= 0 and index <= #l.Points then table.insert(l.Points, index + 1, point) else table.insert(l.Points, point) end
+      box.repaint()
+      return #l.Points - 1
+    end)
+    l.getPointIndexAt = method(l, function(x, y)
+      for i, p in ipairs(l.Points) do if math.abs(p.x - x) <= 3 and math.abs(p.y - y) <= 3 then return i - 1 end end
+      return -1
+    end)
+    l.removeAllPoints = method(l, function() l.Points = {} box.repaint() end)
+    l.reset = method(l, function() l.Points = {} box.repaint() end)
+    l.hasLinkToBlock = method(l, function(block) return l.Source.Block == block or l.Destination.Block == block end)
+    l.updateSide = method(l, function() box.repaint() end)   -- the sides are kept as given; nothing to recompute
     l.destroy = function() for i, o in ipairs(links) do if o == l then table.remove(links, i) break end end box.repaint() end
     table.insert(links, l)
     box.repaint()
@@ -4542,9 +4906,108 @@ function createVirtualStringTree(owner)
   v.nodeSelected = function(_, node) if node == nil then node = _ end return tree.Selected == node end
   v.saveToFile = function() return false, "not available in Wolf CE" end
   v.loadFromFile = function() return false, "not available in Wolf CE" end
+  -- A method called as v.f(node) or v:f(node).
+  local function method(fn)
+    return function(first, ...)
+      if first == v or (v.__self and first == v.__self) then return fn(...) end
+      return fn(first, ...)
+    end
+  end
+  local function roots()
+    local out = {}
+    for i = 0, tree.Items.Count - 1 do local n = tree.Items[i] if n.Level == 0 then out[#out + 1] = n end end
+    return out
+  end
+  local function childrenOf(node)
+    if node == nil then return roots() end
+    local out = {}
+    for i = 0, node.Count - 1 do out[#out + 1] = node.Items[i] end
+    return out
+  end
+  local function eachNode(fn)
+    for i = 0, tree.Items.Count - 1 do fn(tree.Items[i]) end
+  end
+  local function isChecked(n) local ok, c = pcall(function() return n.Checked end) return ok and c == true end
+  v.nodeChecked = method(function(node) return isChecked(node) end)
+  v.enumChildren = method(childrenOf)
+  v.enumSelectedNodes = method(function() return tree.Selected and {tree.Selected} or {} end)
+  v.enumCheckedNodes = method(function() local out = {} eachNode(function(n) if isChecked(n) then out[#out + 1] = n end end) return out end)
+  v.getFirstChild = method(function(node) return childrenOf(node)[1] end)
+  v.getNextSibling = method(function(node) return childrenOf(node.Parent)[node.Index + 2] end)   -- Index counts from 0 among siblings
+  v.getNodeParent = method(function(node) return node.Parent end)
+  v.getNodeLevel = method(function(node) return node.Level end)
+  v.deleteNode = method(function(node)
+    local free = v.__fields.OnFreeNode
+    if free then pcall(free, v.__self, node) end
+    node.delete()
+  end)
+  v.deleteSelectedNodes = method(function() if tree.Selected then v.deleteNode(tree.Selected) end end)
+  -- Node data: Wolf CE keeps an integer per node (TreeNode.Data); the byte
+  -- table form is that integer's NodeDataSize little-endian bytes.
+  v.getNodeDataAsInteger = method(function(node) return node.Data or 0 end)
+  v.setNodeDataAsInteger = method(function(node, value) node.Data = math.tointeger(value) or 0 end)
+  v.getNodeData = method(function(node)
+    local value, bytes = node.Data or 0, {}
+    for i = 1, math.min(v.__fields.NodeDataSize or 8, 8) do bytes[i] = (value >> (8 * (i - 1))) & 0xFF end
+    return bytes
+  end)
+  v.setNodeData = method(function(node, bytes)
+    local value = 0
+    for i = math.min(#bytes, 8), 1, -1 do value = (value << 8) | ((bytes[i] or 0) & 0xFF) end
+    node.Data = value
+  end)
+  -- No memory of its own holds the data here, so there is no pointer to it.
+  v.getNodeDataPointer = method(function() return nil, "node data has no address in Wolf CE: use getNodeData" end)
   local function perNode(get, set)
     return setmetatable({}, {__index = function(_, node) return get(node) end, __newindex = function(_, node, value) set(node, value) end})
   end
+  -- Header: its Columns (VirtualTreeColumn: Text, Width, Options, Visible
+  -- as coVisible, Index) and options are kept; the tree shows one column,
+  -- whose text OnGetText gives for column 0.
+  local columns = {}
+  local function optionShortcut(holder, flag)
+    return {get = function() return holder.Options:find(flag, 1, true) ~= nil end,
+            set = function(on)
+              local list = {}
+              for word in holder.Options:gmatch("[%w_]+") do if word ~= flag then list[#list + 1] = word end end
+              if on then list[#list + 1] = flag end
+              holder.Options = "[" .. table.concat(list, ", ") .. "]"
+            end}
+  end
+  local function newColumn(text)
+    local own = {Text = text or "", Width = 50, MinWidth = 10, MaxWidth = 10000, Alignment = "taLeftJustify", Tag = 0,
+                 Options = "[coAllowClick, coDraggable, coEnabled, coParentBidiMode, coParentColor, coResizable, coShowDropMark, coVisible, coAllowFocus, coEditable]"}
+    local visible = optionShortcut(own, "coVisible")
+    local column = setmetatable({}, {
+      __index = function(_, k)
+        if k == "Index" then for i, c in ipairs(columns) do if rawequal(c, _) then return i - 1 end end return -1 end
+        if k == "Visible" then return visible.get() end
+        return own[k]
+      end,
+      __newindex = function(_, k, value) if k == "Visible" then visible.set(value) elseif k ~= "Index" then own[k] = value end end})
+    columns[#columns + 1] = column
+    return column
+  end
+  local headerOwn = {AutoSizeIndex = -1, MainColumn = 0, Height = 18, SortColumn = -1, SortDirection = "sdAscending",
+                     Options = "[hoColumnResize, hoDrag, hoShowSortGlyphs]"}
+  local autoResize = optionShortcut(headerOwn, "hoAutoResize")
+  local columnList = setmetatable({}, {
+    __index = function(_, k)
+      if k == "Count" then return #columns end
+      if k == "add" or k == "Add" then
+        return function(a, b) if type(a) == "table" then a = b end return newColumn(a) end
+      end
+      if k == "clear" or k == "Clear" then return function() columns = {} end end
+      if math.type(k) == "integer" then return columns[k + 1] end
+    end,
+    __len = function() return #columns end})
+  v.Header = setmetatable({}, {
+    __index = function(_, k)
+      if k == "Columns" then return columnList end
+      if k == "AutoResize" then return autoResize.get() end
+      return headerOwn[k]
+    end,
+    __newindex = function(_, k, value) if k == "AutoResize" then autoResize.set(value) elseif k ~= "Columns" then headerOwn[k] = value end end})
   local indexers = {
     NodeParent = perNode(function(n) return n.Parent end, function() end),
     NodeHeight = perNode(function() return 18 end, function() end),

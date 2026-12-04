@@ -481,16 +481,99 @@ declares it (`Caption` at Control, not at Button).
 |---|---|
 | Classes in `celua.txt` with members | 123 |
 | Their own properties and methods | 1412 |
-| Present (measured 2026-12-04) | 919 (65%) |
-| Also handled but nil on a new object (named in the bindings) | 33; 952 (67%) with them |
-| Classes this build cannot create (counted as missing) | 50 |
+| Present (measured 2026-12-05) | 1283 (90%) |
+| Also handled but nil on a new object (named in the bindings) | 38; 1321 (93%) with them |
+| Classes this build cannot create (counted as missing) | 18 |
 
-The 50 are mostly Windows or Lazarus pieces with no counterpart here
-(D3D hooks, SQL and database classes, the kernel tracer, Ultimap), the
-memory view's sub-views (the memory view needs an open process here).
+The 18 are mostly Windows or Lazarus pieces with no counterpart here
+(D3D hooks, ODBC, the kernel tracer, Ultimap) and objects only CE's own
+code makes (a disassembler line for a render hook, a header section).
+
+Added on 2026-12-04 (classes the audit now measures):
+
+- The memory view: a table's `openProcess(pid)` in the window now attaches
+  the window too (the address list, the memory view, the scans), not only
+  the Lua engine, so `getMemoryViewForm()` has a process to show. Memoryview
+  gained `DisassemblerView`, `HexadecimalView`, the marked addresses
+  (`addMarkedAddress`, `removeMarkedAddress`, `clearMarkedAddresses`,
+  `isMarkedAddress`; framed in the hex dump) and
+  `disassembleSelectedFunction` (from the start of the symbol the selected
+  instruction is in, else from that instruction, to its first return, one
+  "address - bytes - opcode" line each). Disassemblerview gained
+  `SelectedAddress`, `SelectedAddress2`, `SelectionSize`, `TopAddress`,
+  `ShowJumplines`, `HideFocusRect` (kept; the view draws no focus frame),
+  `SpaceAboveLines`, `SpaceBelowLines` and `OnSelectionChange`; Hexadecimal
+  gained `Address`, `BytesPerLine`, `HasSelection`, `SelectionStart`,
+  `SelectionStop`, `DisplayType` (dtByte, dtWord, dtDword, dtQword,
+  dtSingle, dtDouble; the decimal kinds show their width in hex),
+  `OnAddressChange` and `OnByteSelect`. Still missing: the render hooks
+  (`OnExtraLineRender`) and `Osb`.
+- The hex view's `OnValueRender` and `OnCharacterRender` (added
+  2026-12-05): `function(sender, address, text)` returns the text a value
+  or a character shows (a non-string answer keeps it). They run for every
+  value painted, so keep them short; a hook that raises an error is
+  reported once and dropped.
+- OrderedList, as the hex view's `History`: the Memory Viewer's back
+  history (`Count`, `push`, `pop`, `peek`; nil from `pop` and `peek` when
+  it is empty). Wolf CE keeps one back history per window, so the hex and
+  disassembler panes share it.
+
+- The audit also makes an SQL Field (a query with a row) and Param, a pipe
+  and its server, a server socket, a remote executor, CECustomButton,
+  TableFile, and a VirtualStringTree's Header and columns (11 more classes).
+  What they lacked was added: the Header (`Columns.add`, a column's `Text`,
+  `Width`, `Options`, `Visible` and `Index`, `AutoResize`, `MainColumn`;
+  kept, the tree shows one column), a pipe's `readIntoStream` and
+  `writeFromStream`, CECustomButton's face colours (clDefault until set)
+  and TableFile `DoNotSave` (true takes the file out of the table's next
+  save, false puts its bytes back).
+- The audit makes objects of 17 more classes: the SQL objects (SQLQuery,
+  SQLTransaction and the dataset classes they are built on), SynEdit, the
+  MarkDown viewer, VirtualStringTree, the CE server interface, a diagram's
+  blocks and links, and Graphic and RasterImage (a bitmap's bases).
+- A bitmap's `Canvas` (and `getCanvas`) draws on the bitmap itself;
+  `PixelFormat` (Wolf CE keeps every bitmap as 32-bit; setting a format
+  clears the image, as in CE) and `TransparentColor`.
+- SynEdit: `Undo`, `Redo`, `ClearUndo`, `MarkTextAsSaved`, `CopyToClipboard`,
+  `CutToClipboard`, `PasteFromClipboard`, `SelectAll`, `ClearSelection`,
+  `CanUndo`, `CanRedo`, `CanPaste`, `SelEnd`, `ReadOnly`, `CharWidth`,
+  `LineHeight` and `Gutter` (its width).
+- DiagramBlock: `getLinks`, `overlapsWith`, `intersectsWithLine`, `Owner`,
+  `BackgroundColor` (the diagram's until set) and the plain properties
+  (`Name`, `Tag`, `TextColor`, `ShowHeader`, `AutoSize`...). DiagramLink:
+  `OriginBlock`, `DestinationBlock` and their descriptors, the bend points
+  (`Points`, `PointCount`, `addPoint`, `getPointIndexAt`, `removeAllPoints`,
+  `reset`), `hasLinkToBlock`, `updateSide`, `LineColor`, `ArrowStyles`.
+- VirtualStringTree: `getFirstChild`, `getNextSibling`, `getNodeParent`,
+  `getNodeLevel`, `enumChildren`, `enumSelectedNodes`, `enumCheckedNodes`,
+  `nodeChecked`, `deleteNode`, `deleteSelectedNodes`, and node data
+  (`getNodeData`, `setNodeData`, `...AsInteger`; Wolf CE keeps an integer
+  per node, so `getNodeDataPointer` returns nil and why).
+- SQLQuery and the dataset classes: `findFirst`, `findLast`, `findNext`,
+  `findPrior`, `Found`, `lookup`, `StatementType`, `CanModify` (false: rows
+  change through SQL, so `insert`, `append`, `post` and `clearFields` say to
+  run an INSERT or UPDATE), and the plain properties (`Filter` and
+  `Filtered` are kept, not applied: narrow the rows with WHERE).
+- The SQLite connection: `BeforeConnect`, `AfterConnect`,
+  `BeforeDisconnect` and `AfterDisconnect` run in that order; `UserName`,
+  `Password`, `HostName` and `CharSet` are kept (SQLite asks for none of
+  them); a connection's and a transaction's `Params` are string lists; a
+  query's `Params:AddParam(param)` adds a parameter by its `Name` and `Value`.
+- The audit also counts as named a property that a Lua getter answers
+  (`SQLConnection`, `Database`, `Transaction`: nil until set) and an event
+  the Lua code fires by name.
 
 Added on 2026-12-04 (class members):
 
+- CEForm `saveCurrentStateAsDesign()`: the form's current state becomes
+  its entry in the table's `<Forms>`, saved with the table; the stored
+  design's fonts, colours, handlers and the controls Wolf CE does not model
+  stay. Returns true, or nil and the reason.
+- Object `fieldAddress`, `methodAddress` and `methodName` return nil and
+  why (Wolf CE's controls are Qt objects, with no Pascal addresses); the CE
+  server interface's `getFile`, `getFilePart`, `putFile` and
+  `getLoadModuleError` likewise (not part of Wolf CE's server protocol);
+  MemScan `Customtype` is kept as set and refuses what is not a custom type.
 - Form `saveToFile(path)` and `saveToStream(stream)`: the form as Lazarus
   form text, which `createFormFromFile` and `createFormFromStream` read
   back (a file write asks like the other file writes); `printToRasterImage(bitmap)`.

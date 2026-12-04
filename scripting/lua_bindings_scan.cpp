@@ -539,6 +539,9 @@ static int memscan_newindex(lua_State* L) {
         return luaL_error(L, "MemScan.%s takes a function or nil", key);
     if (!std::strcmp(key, "FoundCount") || !std::strcmp(key, "Result") || !std::strcmp(key, "Percentage"))
         return luaL_error(L, "MemScan.%s cannot be set", key);
+    // Customtype: a type from getCustomType (kept; nil until set).
+    if (!std::strcmp(key, "Customtype") && !lua_isnil(L, 3) && !lua_istable(L, 3) && !lua_isuserdata(L, 3))
+        return luaL_error(L, "MemScan.Customtype takes a custom type (getCustomType) or nil");
     pushScanProperties(L, 1);
     lua_pushvalue(L, 2);
     lua_pushvalue(L, 3);

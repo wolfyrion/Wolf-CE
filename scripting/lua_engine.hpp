@@ -105,6 +105,12 @@ public:
     /// The sections after the table's Lua changed its files (createTableFile,
     /// TableFile.delete), for the table's next save; nullopt when unchanged.
     std::optional<std::string> changedTableSections() const;
+    /// The loaded table's forms (CheatTable::rawFormsXml), for a form's
+    /// saveCurrentStateAsDesign; set before the table's Lua runs.
+    void setTableForms(const std::string& xml);
+    /// The forms after the table's Lua saved a form's state as its design,
+    /// for the table's next save; nullopt when unchanged.
+    std::optional<std::string> changedTableForms() const;
 
     /// The whole current table, for Lua saveTable and the trainer generators.
     /// The GUI supplies its own (everything Save Table writes); without one,
@@ -113,6 +119,11 @@ public:
     /// files, the table's Lua) is kept.
     void setTableBuilder(std::function<CheatTable()> builder) { tableBuilder_ = std::move(builder); }
     const std::function<CheatTable()>& tableBuilder() const { return tableBuilder_; }
+    /// The window's own attach for Lua openProcess(pid): in the GUI a table
+    /// that opens its game attaches the whole window (address list, memory
+    /// view), not only the engine. Returns whether the window now has it.
+    void setOpenProcessHandler(std::function<bool(int pid, const std::string& name)> handler) { openProcessHandler_ = std::move(handler); }
+    const std::function<bool(int, const std::string&)>& openProcessHandler() const { return openProcessHandler_; }
     /// What loadTable read, kept for saveTable (opaque here; see
     /// lua_bindings_addresslist.cpp).
     std::shared_ptr<void>& loadedTable() { return loadedTable_; }
@@ -189,6 +200,7 @@ public:
 
 private:
     std::function<CheatTable()> tableBuilder_;
+    std::function<bool(int, const std::string&)> openProcessHandler_;
     std::shared_ptr<void> loadedTable_;
     void registerBindings();
     void resetTarget();

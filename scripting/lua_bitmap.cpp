@@ -50,6 +50,8 @@ struct LuaBitmap {
     QPointer<QWidget> owner;   // an Image showing this picture, repainted on change
     GraphicKind kind = GraphicKind::Bitmap;
     bool transparent = false;
+    QPointer<gui::CanvasWidget> canvas;   // its Canvas, made when first asked for
+    lua_Integer transparentColor = 0x20000000;   // clDefault: the bottom-left pixel's colour
 };
 
 struct LuaPicture {
@@ -144,6 +146,11 @@ int saveImageToStream(lua_State* L, const QImage& image, int idx, const char* fo
 int l_bmp__gc(lua_State* L) {
     // Safe to run twice: emptied members hold nothing, so no destructor call.
     auto* b = (LuaBitmap*)luaL_checkudata(L, 1, BITMAP_MT);
+    if (b->canvas) {
+        b->canvas->attachImage(b->image, {});   // nothing to repaint any more
+        b->canvas->deleteLater();
+        b->canvas = nullptr;
+    }
     b->image.reset();
     b->owner = nullptr;
     return 0;
@@ -261,12 +268,57 @@ int l_bmp_setTransparent(lua_State* L) {
     return 0;
 }
 
+// RasterImage's Canvas: drawing on the bitmap's own image (CE scripts draw
+// a HUD into a bitmap, then show it in an Image or draw it on a form).
+int l_bmp_getCanvas(lua_State* L) {
+    auto* b = checkBmp(L, 1);
+    if (!b->canvas) {
+        b->canvas = new gui::CanvasWidget(nullptr);
+        b->canvas->hide();
+        b->canvas->attachImage(b->image, [b] { changed(b->owner); });
+    }
+    b->canvas->resize(b->image->size().expandedTo(QSize(1, 1)));
+    pushLuaCanvas(L, b->canvas);
+    return 1;
+}
+
+// PixelFormat: CE's names. Wolf CE keeps every bitmap as 32-bit so its
+// Canvas can draw on it; setting a format clears the image, as in CE.
+const char* const kPixelFormats[] = {"pfDevice", "pf1bit", "pf4bit", "pf8bit", "pf15bit", "pf16bit", "pf24bit", "pf32bit", "pfCustom"};
+int l_bmp_getPixelFormat(lua_State* L) {
+    auto* b = checkBmp(L, 1);
+    if (lua_gettop(L) < 2 || lua_isnil(L, 2)) {
+        lua_pushinteger(L, 7);   // pf32bit
+        return 1;
+    }
+    // getPixelFormat(format) sets it (celua.txt), as does PixelFormat = format.
+    int named = lua_type(L, 2) == LUA_TNUMBER ? static_cast<int>(lua_tointeger(L, 2)) : -1;
+    if (lua_type(L, 2) == LUA_TSTRING)
+        for (int i = 0; i < 9; ++i) if (!std::strcmp(kPixelFormats[i], lua_tostring(L, 2))) named = i;
+    if (named < 0 || named > 8) return luaL_error(L, "unknown pixel format");
+    if (!b->image->isNull()) { b->image->fill(Qt::transparent); changed(b->owner); }
+    return 0;
+}
+
+int l_bmp_getTransparentColor(lua_State* L) {
+    lua_pushinteger(L, checkBmp(L, 1)->transparentColor);
+    return 1;
+}
+
+int l_bmp_setTransparentColor(lua_State* L) {
+    checkBmp(L, 1)->transparentColor = luaL_checkinteger(L, 2);
+    return 0;
+}
+
 int l_bmp__index(lua_State* L) {
     auto* b = checkBmp(L, 1);
     const char* key = luaL_checkstring(L, 2);
     if (!std::strcmp(key, "Width"))  return l_bmp_width(L);
     if (!std::strcmp(key, "Height")) return l_bmp_height(L);
     if (!std::strcmp(key, "Transparent")) return l_bmp_getTransparent(L);
+    if (!std::strcmp(key, "Canvas")) { lua_settop(L, 1); return l_bmp_getCanvas(L); }
+    if (!std::strcmp(key, "PixelFormat")) { lua_settop(L, 1); return l_bmp_getPixelFormat(L); }
+    if (!std::strcmp(key, "TransparentColor")) return l_bmp_getTransparentColor(L);
     if (!std::strcmp(key, "ClassName")) {
         static const char* names[] = {"TBitmap", "TPortableNetworkGraphic", "TJPEGImage", "TIcon"};
         lua_pushstring(L, names[static_cast<int>(b->kind)]);
@@ -285,6 +337,8 @@ int l_bmp__newindex(lua_State* L) {
     if (!std::strcmp(key, "Width")) { setSize(b, (int)luaL_checkinteger(L, 3), b->image->height()); return 0; }
     if (!std::strcmp(key, "Height")) { setSize(b, b->image->width(), (int)luaL_checkinteger(L, 3)); return 0; }
     if (!std::strcmp(key, "Transparent")) { b->transparent = lua_toboolean(L, 3); return 0; }
+    if (!std::strcmp(key, "TransparentColor")) { b->transparentColor = luaL_checkinteger(L, 3); return 0; }
+    if (!std::strcmp(key, "PixelFormat")) { lua_remove(L, 2); return l_bmp_getPixelFormat(L); }
     return luaL_error(L, "bitmap has no settable property '%s'", key);
 }
 
@@ -447,6 +501,11 @@ void buildBitmapMetatable(lua_State* L) {
         {"setHeight",      l_bmp_setHeight},
         {"getTransparent", l_bmp_getTransparent},
         {"setTransparent", l_bmp_setTransparent},
+        {"getCanvas",      l_bmp_getCanvas},
+        {"getPixelFormat", l_bmp_getPixelFormat},
+        {"setPixelFormat", l_bmp_getPixelFormat},
+        {"getTransparentColor", l_bmp_getTransparentColor},
+        {"setTransparentColor", l_bmp_setTransparentColor},
         {"resize",         l_bmp_resize},
         {"setPixel",       l_bmp_setPixel},
         {"getPixel",       l_bmp_getPixel},

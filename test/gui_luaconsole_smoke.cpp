@@ -11,6 +11,7 @@
 #include "scripting/lua_gui.hpp"
 #include "scripting/lua_picture.hpp"
 #include "core/table_files.hpp"
+#include "core/table_forms.hpp"
 
 #include <QTimer>
 #include <QPointer>
@@ -593,7 +594,7 @@ int main(int argc, char** argv) {
     {
         auto ss = [](const std::string& v) { return std::string(1, char(v.size())) + v; };
         const std::string stream = "TPF0" + ss("TCEForm") + ss("UDF1") + ss("Caption") + "\x06" + ss("My trainer")
-            + ss("ClientWidth") + "\x03\x2C\x01" + ss("OnClose") + "\x07" + ss("UDF1Close") + std::string(1, '\0')
+            + ss("ClientWidth") + "\x03\x2C\x01" + ss("OnClose") + "\x07" + ss("UDF1Close") + ss("Font.Height") + "\x02\xF4" + std::string(1, '\0')
             + ss("TCEButton") + ss("CEButton1") + ss("Caption") + "\x06" + ss("Infinite health")
             + ss("OnClick") + "\x07" + ss("CEButton1Click") + std::string(1, '\0') + std::string(1, '\0')
             + std::string(1, '\0');
@@ -601,6 +602,7 @@ int main(int argc, char** argv) {
         const std::string forms = "<UDF1 Class=\"TCEForm\" Encoding=\"Ascii85\">" + encoded.value_or("") + "</UDF1>"
                                   "<Bad Class=\"TCEForm\" Encoding=\"Ascii85\">0000</Bad>";
         std::string problems;
+        engine.setTableForms(forms);
         const int made = ce::createTableForms(engine.state(), forms, &problems);
         QPointer<QWidget> window;
         for (auto* w : QApplication::topLevelWidgets()) if (w->objectName() == "UDF1") window = w;
@@ -611,10 +613,24 @@ int main(int argc, char** argv) {
             "function CEButton1Click(sender) _G.tableFormClicked = sender.Caption end");
         if (window) if (auto* b = window->findChild<QPushButton*>("CEButton1")) b->click();
         const bool clicked = engine.execute("assert(tableFormClicked == 'Infinite health')").empty();
+        // saveCurrentStateAsDesign: the form as it is now becomes the
+        // table's UDF1, keeping what the state does not say (Font.Height).
+        const bool unchanged = !engine.changedTableForms();
+        const std::string designError = engine.execute(
+            "UDF1.Caption = 'Renamed' UDF1.CEButton1.Caption = 'God mode' "
+            "assert(UDF1.saveCurrentStateAsDesign() == true, 'saveCurrentStateAsDesign')");
+        const auto savedForms = engine.changedTableForms();
+        const auto savedList = savedForms ? ce::tableFormsFromXml(*savedForms) : std::vector<ce::TableForm>{};
+        const auto savedText = savedList.size() == 2 ? ce::tableFormText(savedList[0]) : std::nullopt;
+        const bool designOk = unchanged && designError.empty() && savedText && savedList[1].name == "Bad" &&
+            savedText->find("Caption = 'Renamed'") != std::string::npos && savedText->find("'God mode'") != std::string::npos &&
+            savedText->find("Font.Height = -12") != std::string::npos && savedText->find("OnClick = CEButton1Click") != std::string::npos;
+        printf("GUI Lua a table form's saveCurrentStateAsDesign: %s %s\n", designOk ? "OK" : "FAILED",
+               savedText ? (designOk ? "" : savedText->c_str()) : designError.c_str());
         // The next table's forms replace these.
         ce::createTableForms(engine.state(), "", nullptr);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        tableFormsOk = made == 1 && problems.rfind("Bad: ", 0) == 0 && luaError.empty() && clicked && !window;
+        tableFormsOk = made == 1 && problems.rfind("Bad: ", 0) == 0 && luaError.empty() && clicked && !window && designOk;
         if (!tableFormsOk) printf("  made %d, problems '%s', %s, clicked %d, closed %d\n", made, problems.c_str(), luaError.c_str(), clicked, !window);
     }
     printf("GUI Lua a table's own forms (UDF1 from <Forms>): %s\n", tableFormsOk ? "OK" : "FAILED");
@@ -651,9 +667,51 @@ int main(int argc, char** argv) {
         "lv.Columns.setColumn(0, two) assert(lv.Columns[0].Caption == 'two' and lv.Columns[0].Width == 77, 'setColumn') "
         "local bmp = createBitmap() f.printToRasterImage(bmp) assert(bmp.Width == f.Width and bmp.Height == f.Height, 'printToRasterImage') "
         "assert(createDisassembler().syntaxhighlighting == false, 'syntaxhighlighting') "
+        "local fa, why = f.fieldAddress('Caption') assert(fa == nil and why:find('Qt'), 'fieldAddress') "
+        "local ms = createMemScan() assert(ms.Customtype == nil and not pcall(function() ms.Customtype = 5 end), 'Customtype') ms.destroy() "
         "fd.destroy() f.destroy()");
     printf("GUI Lua getExtraWidth, OnHelp, setColumn, printToRasterImage, syntaxhighlighting: %s %s\n",
            lastMembersError.empty() ? "OK" : "FAILED", lastMembersError.c_str());
+    // Classes the audit measured from 4 December 2026: a bitmap's Canvas
+    // draws on the bitmap, SynEdit's editing members, a diagram's blocks
+    // and links.
+    const std::string drawnError = engine.execute(
+        "local bmp = createBitmap(20, 10) local c = bmp.Canvas assert(c ~= nil and bmp.getCanvas() ~= nil, 'Canvas') "
+        "c.Brush.Color = 0x0000FF c.fillRect(0, 0, 20, 10) "
+        "assert(bmp.getPixel(5, 5) == 0x0000FF, 'drawn on the bitmap: ' .. string.format('%x', bmp.getPixel(5, 5))) "
+        "assert(bmp.PixelFormat == pf32bit, 'PixelFormat') bmp.PixelFormat = pf24bit "
+        "assert(bmp.getPixel(5, 5) ~= 0x0000FF, 'a new format clears the image') "
+        "bmp.TransparentColor = 0x00FF00 assert(bmp.getTransparentColor() == 0x00FF00, 'TransparentColor') "
+        "local f = createForm(false) local s = createSynEdit(f) s.SelText = 'abc' "
+        "assert(s.CanUndo == true and s.CanRedo == false, 'CanUndo') s.Undo() assert(s.Lines.Text == '' and s.CanRedo, 'Undo') "
+        "s.Redo() assert(s.Lines.Text:find('abc'), 'Redo') s.ClearUndo() assert(not s.CanUndo, 'ClearUndo') "
+        "s.SelectAll() assert(s.SelEnd == 3, 'SelEnd ' .. tostring(s.SelEnd)) s.ClearSelection() "
+        "assert(s.CharWidth > 0 and s.LineHeight > 0 and s.Gutter.Width > 0, 'metrics') "
+        "s.ReadOnly = true assert(s.ReadOnly, 'ReadOnly') s.MarkTextAsSaved() "
+        "local d = createDiagram(f) local a, b = d.createBlock(), d.createBlock() "
+        "a.X, a.Y, a.Width, a.Height = 0, 0, 50, 50 b.X, b.Y, b.Width, b.Height = 40, 40, 50, 50 "
+        "assert(a.overlapsWith(b) and a:overlapsWith(b), 'overlapsWith') b.X = 200 assert(not a.overlapsWith(b), 'apart') "
+        "assert(a.intersectsWithLine(-10, 25, 100, 25) and not a.intersectsWithLine(60, 0, 60, 100), 'intersectsWithLine') "
+        "assert(a.Owner == d and a.BackgroundColor ~= nil, 'Owner') "
+        "local l = d.addConnection(a, b) assert(l.OriginBlock == a and l.DestinationBlock == b and l.hasLinkToBlock(b), 'link ends') "
+        "assert(#a.getLinks() == 1 and l.PointCount == 0, 'getLinks') l.addPoint(10, 20) l:addPoint(30, 40) "
+        "assert(l.PointCount == 2 and l.getPointIndexAt(30, 41) == 1 and l.getPointIndexAt(99, 99) == -1, 'points') "
+        "l.removeAllPoints() assert(l.PointCount == 0, 'removeAllPoints') "
+        "local v = createVirtualStringTree(f) local r1, r2 = v.addChild(nil), v.addChild(nil) local c1 = v.addChild(r1) "
+        "local col = v.Header.Columns.add('Name') local col2 = v.Header.Columns:add('Value') col2.Visible = false "
+        "assert(v.Header.Columns.Count == 2 and v.Header.Columns[1] == col2 and col2.Index == 1 and col.Text == 'Name', 'header columns') "
+        "assert(col.Visible and not col2.Visible and not col2.Options:find('coVisible'), 'column Visible') "
+        "v.Header.AutoResize = true assert(v.Header.AutoResize and v.Header.Options:find('hoAutoResize'), 'AutoResize') "
+        "local cb = createCECustomButton(f) assert(cb.ButtonDownColor == 0x20000000, 'button colour default') "
+        "assert(v.getFirstChild(nil) == r1 and v.getNextSibling(r1) == r2 and v:getNextSibling(r2) == nil, 'siblings') "
+        "assert(v.getFirstChild(r1) == c1 and v.getNodeParent(c1) == r1 and v.getNodeLevel(c1) == 1 and #v.enumChildren(r1) == 1, 'children') "
+        "v.setNodeDataAsInteger(c1, 0x1234) assert(v.getNodeDataAsInteger(c1) == 0x1234 and v.getNodeData(c1)[1] == 0x34, 'data') "
+        "v.setNodeData(c1, {1, 2}) assert(v.getNodeDataAsInteger(c1) == 0x201, 'setNodeData') "
+        "v.FocusedNode = r2 assert(#v.enumSelectedNodes() == 1 and not v.nodeChecked(r2), 'selection') "
+        "v.deleteSelectedNodes() assert(v.RootNodeCount == 1, 'deleteSelectedNodes') v.deleteNode(c1) assert(#v.enumChildren(r1) == 0, 'deleteNode') "
+        "f.destroy()");
+    printf("GUI Lua bitmap Canvas and PixelFormat, SynEdit editing, diagram blocks and links, VirtualStringTree nodes: %s %s\n",
+           drawnError.empty() ? "OK" : "FAILED", drawnError.c_str());
     // CE's common control members: getX/setX accessors, Tag, children,
     // events read back, ModalResult closing the form, focus.
     const std::string commonError = engine.execute(
@@ -1147,7 +1205,7 @@ int main(int argc, char** argv) {
     printf("Lua Studio: breakpoint, stack, locals, evaluate, step over, continue, stop: %s %s\n",
            studioError.empty() ? "OK" : "FAILED", studioError.c_str());
     bool ok = smallMembersError.empty() && treeNodeError.empty() && listViewError.empty() && canvasError.empty() && memberError.empty() && studioError.empty() && batch17Error.empty() && windowsError.empty() && componentError.empty() && notGlobal.empty() && common && up1 && up2 && up3 && upClamp && down1 && down2 && downEmpty && escapeClears && menuItemOk && formPaints && trainerPaints && bitmapGc && widgetGc && fontGc && canvasGc && controls && moreControls &&
-              dotCalls && pumps && tier1Gui && tier2Gui && tableFormsOk && saveError.empty() && lastMembersError.empty() && diagramError.empty();
+              dotCalls && pumps && tier1Gui && tier2Gui && tableFormsOk && saveError.empty() && lastMembersError.empty() && diagramError.empty() && drawnError.empty();
     printf("gui luaconsole smoke: %s (up=%d%d%d clamp=%d down=%d%d empty=%d escape=%d menuItem=%d)\n",
            ok ? "OK" : "FAILED", (int)up1, (int)up2, (int)up3, (int)upClamp,
            (int)down1, (int)down2, (int)downEmpty, (int)escapeClears, (int)menuItemOk);

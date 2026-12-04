@@ -19,6 +19,7 @@ that someone sends, and the ELF files of a game, must never crash Wolf CE.
 | `fuzz_game_profile` | game profile files people share (`core/game_profile`) |
 | `fuzz_rom_patch` | IPS and BPS ROM patches (`core/rom_patch`) |
 | `fuzz_table_file` | files embedded in a table (Ascii85, compressed) |
+| `fuzz_table_forms` | forms stored in a table: the `<Forms>` list and Lazarus binary form streams (TPF0) as form text |
 | `fuzz_rtti` | C++ class names from game memory and from program files (MSVC and Itanium RTTI, PE and ELF) and their demanglers |
 | `fuzz_redscripts` | REDengine 4 script bundles (`final.redscripts`): class names and fields |
 | `fuzz_table_catalog` | The shared tables list from the network, and a table's scripts as the review reads them |

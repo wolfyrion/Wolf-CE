@@ -7,9 +7,9 @@ and [ENGINE_GAMES.md](ENGINE_GAMES.md).
 
 ## Next
 
-- **Game engines on running games.** Unreal Engine 5.0, 5.2, 5.4 and 5.5,
-  Unity (Mono and IL2CPP) and Godot 4.1 are read on running games. Open:
-  Unreal 5.1 and 5.3, RE Engine objects on a running game and its other
+- **Game engines on running games.** Unreal Engine 5.0 to 5.5, Unity (Mono
+  and IL2CPP) and Godot 4.1 are read on running games. Open: Unreal 5.6 and
+  later, RE Engine objects on a running game and its other
   format versions, and one running game for each engine that is read by
   its C++ class names (FromSoftware's, REDengine, Source, id Tech, Decima).
 - **Cyberpunk 2077.** Classes and fields come from its script files, and

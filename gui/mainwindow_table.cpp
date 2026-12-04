@@ -578,6 +578,13 @@ bool MainWindow::loadCheatTableModel(const ce::CheatTable& table,const QJsonArra
     tableMetadata_.author=table.author;tableMetadata_.structures=table.structures;
     tableMetadata_.rawFormsXml=table.rawFormsXml;tableMetadata_.rawSectionsXml=table.rawSectionsXml;
     luaEngine_.setTableSections(table.rawSectionsXml);   // findTableFile, before the table's Lua runs
+    // The table's own forms (UDF1, a trainer's CETrainer), hidden, as Lua
+    // globals before its Lua runs; the previous table's forms go.
+    std::string formProblems;
+    ce::createTableForms(luaEngine_.state(), table.rawFormsXml, &formProblems);
+    if (!formProblems.empty())
+        statusBar()->showMessage(tr("A form of this table could not be read: %1")
+                                     .arg(QString::fromStdString(formProblems).section('\n', 0, 0)), 8000);
     // An open Comments or Lua Script window holds the previous table's text,
     // and its next edit would overwrite the loaded table's.
     for (auto& window : tableTextWindows_) if (window) window->close();

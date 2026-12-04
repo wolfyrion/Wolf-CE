@@ -29,6 +29,7 @@
 #include "platform/overlay_raster.hpp"
 #include <linux/input.h>
 #include "core/table_files.hpp"
+#include "core/table_forms.hpp"
 #include "analysis/python_reader.hpp"
 #include "analysis/luajit_reader.hpp"
 #include "core/rpgmaker_save.hpp"
@@ -4575,6 +4576,66 @@ void test_embedded_table_files() {
     printf("  getAutoAttachList reaches the game watcher: %s\n",
            err2.empty() && names.size() == 1 && names[0] == "Sam2.exe" ? "OK" : "FAILED");
     if (!err2.empty()) printf("    %s\n", err2.c_str());
+}
+
+void test_table_forms() {
+    printf("\n── Test: forms stored in a CE table ──\n");
+    // A form stream as Lazarus writes it ("TPF0", objects with their class,
+    // name, properties and children), built here byte by byte.
+    auto ss = [](const std::string& s) { return std::string(1, char(s.size())) + s; };
+    auto i32 = [](int32_t v) { std::string out(1, '\x04'); for (int i = 0; i < 4; ++i) out += char(uint32_t(v) >> (8 * i)); return out; };
+    auto lstr = [](const std::string& s) { std::string out(1, '\x0C'); for (int i = 0; i < 4; ++i) out += char(s.size() >> (8 * i)); return out + s; };
+    std::string stream = "TPF0" + ss("TCEForm") + ss("UDF1")
+        + ss("Left") + "\x02\x0A" + ss("Width") + "\x03\x2C\x01" + ss("Height") + i32(-5)
+        + ss("Caption") + "\x06" + ss("It's mine") + ss("Visible") + "\x08"
+        + ss("BorderIcons") + "\x0B" + ss("biSystemMenu") + ss("biMinimize") + std::string(1, '\0')
+        + ss("Position") + "\x07" + ss("poScreenCenter") + ss("OnClose") + "\x07" + ss("FormClose")
+        + ss("Icon.Data") + "\x0A" + std::string("\x02\x00\x00\x00\xAB\xCD", 6)
+        + ss("Hint") + lstr("two\r\nlines")
+        + std::string(1, '\0')
+        // A child with a list and a collection.
+        + ss("TCEMemo") + ss("CEMemo1") + ss("Lines.Strings") + "\x01" + "\x06" + ss("first") + "\x06" + ss("second") + std::string(1, '\0')
+        + ss("Columns") + "\x0E" + "\x01" + ss("Caption") + "\x06" + ss("Name") + std::string(1, '\0') + std::string(1, '\0')
+        + std::string(1, '\0')     // end of the memo's properties
+        + std::string(1, '\0')     // the memo has no children
+        + std::string(1, '\0');    // end of the form's children
+    const std::string expected =
+        "object UDF1: TCEForm\n"
+        "  Left = 10\n  Width = 300\n  Height = -5\n  Caption = 'It''s mine'\n  Visible = False\n"
+        "  BorderIcons = [biSystemMenu, biMinimize]\n  Position = poScreenCenter\n  OnClose = FormClose\n"
+        "  Icon.Data = {ABCD}\n  Hint = 'two'#13#10'lines'\n"
+        "  object CEMemo1: TCEMemo\n    Lines.Strings = (\n      'first'\n      'second')\n"
+        "    Columns = <\n      item\n        Caption = 'Name'\n      end>\n  end\n"
+        "end\n";
+    std::string error;
+    auto text = ce::formStreamToText(stream, &error);
+    printf("  a form stream as Lazarus form text: %s\n", text && *text == expected ? "OK" : "FAILED");
+    if (!text || *text != expected) printf("    %s\n", text ? text->c_str() : error.c_str());
+    // As a table keeps it: the size in front, raw deflate, CE's Base85.
+    const auto encoded = ce::encodeTableFile(stream);
+    const auto forms = encoded ? ce::tableFormsFromXml("<UDF1 Class=\"TCEForm\" Encoding=\"Ascii85\">" + *encoded +
+                                                       "</UDF1><Old Class=\"TCEForm\"><Width>10</Width></Old>")
+                               : std::vector<ce::TableForm>{};
+    const bool listed = forms.size() == 2 && forms[0].name == "UDF1" && forms[0].className == "TCEForm" && forms[1].name == "Old";
+    text = listed ? ce::tableFormText(forms[0]) : std::nullopt;
+    printf("  a table's <Forms> listed and decoded: %s\n", listed && text && *text == expected ? "OK" : "FAILED");
+    error.clear();
+    printf("  the old XML layout is named, not read: %s\n",
+           listed && !ce::tableFormText(forms[1], &error) && error.find("old XML") != std::string::npos ? "OK" : "FAILED");
+    // Damaged and hostile streams are refused with a reason.
+    bool refused = true;
+    for (size_t cut = 0; cut < stream.size(); cut += 7) refused = refused && !ce::formStreamToText(stream.substr(0, cut));
+    std::string deep = "TPF0";
+    for (int i = 0; i < 100; ++i) deep += ss("TPanel") + ss("P") + std::string(1, '\0');
+    error.clear();
+    refused = refused && !ce::formStreamToText(deep, &error) && error.find("deep") != std::string::npos;
+    refused = refused && !ce::formStreamToText("TPF0" + ss("TForm") + ss("F") + ss("Bad name") + "\x08" + std::string(2, '\0'));
+    refused = refused && !ce::formStreamToText("TPF0" + ss("TForm") + ss("F") + ss("Hint") + "\x0C\xFF\xFF\xFF\x7F" + "x");
+    refused = refused && !ce::formStreamToText("TPF0" + ss("TForm") + ss("F") + ss("X") + "\x7F" + std::string(2, '\0'));
+    refused = refused && !ce::formStreamToText("TPF1" + stream.substr(4));
+    error.clear();
+    refused = refused && !ce::formStreamToText(stream, &error, 40) && error.find("too large") != std::string::npos;
+    printf("  damaged, deep, oversized and unknown streams refused: %s\n", refused ? "OK" : "FAILED");
 }
 
 void test_perf_map_symbols() {

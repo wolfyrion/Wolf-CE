@@ -449,7 +449,7 @@ compile.
    `getCheatEngineFileVersion`, `getFileVersion`, `md5file`,
    `createRef`/`getRef`/`destroyRef`, `showSelectionList`, `darkMode`,
    `getProcesslist`, `getThreadlist`, `isConnectedToCEServer`.
-2. **GUI scripting (done 2026-11-17; LFM text forms, not CE's binary <Forms> in tables):** `createMenuItem`, `createPopupMenu`, `createMainMenu`,
+2. **GUI scripting (done 2026-11-17; LFM text forms; since 2026-12-04 also the binary forms a table keeps in <Forms>, `core/table_forms`):** `createMenuItem`, `createPopupMenu`, `createMainMenu`,
    `getMemoryViewForm`, `getSettingsForm`, `getForm`, `getFormCount`,
    `createSaveDialog`, `createOpenDialog`, `createListBox`, `createComboBox`,
    `createFormFromFile` (needs an LFM form reader),
@@ -481,13 +481,25 @@ declares it (`Caption` at Control, not at Button).
 |---|---|
 | Classes in `celua.txt` with members | 123 |
 | Their own properties and methods | 1412 |
-| Present (measured 2026-11-28; the audit now measures the paint box's canvas, the one that draws, where it measured a form's stand-in canvas before) | 885 (62%) |
-| Also handled but nil on a new object (named in the bindings) | 35; 920 (65%) with them |
-| Classes this build cannot create (counted as missing) | 51 |
+| Present (measured 2026-12-04) | 919 (65%) |
+| Also handled but nil on a new object (named in the bindings) | 33; 952 (67%) with them |
+| Classes this build cannot create (counted as missing) | 50 |
 
-The 51 are mostly Windows or Lazarus pieces with no counterpart here
+The 50 are mostly Windows or Lazarus pieces with no counterpart here
 (D3D hooks, SQL and database classes, the kernel tracer, Ultimap), the
 memory view's sub-views (the memory view needs an open process here).
+
+Added on 2026-12-04 (class members):
+
+- Form `saveToFile(path)` and `saveToStream(stream)`: the form as Lazarus
+  form text, which `createFormFromFile` and `createFormFromStream` read
+  back (a file write asks like the other file writes); `printToRasterImage(bitmap)`.
+- Diagram `saveToStream`, `loadFromStream` (at most 16 MiB), `loadText` and
+  `getObjectAt(x, y)`.
+- ComboBox `getExtraWidth` (the width the box adds to its text), ListColumns
+  `setColumn(index, column)`, the find dialog's `OnHelp` (it shows a Help
+  button) and `OnFind` read back, and the disassembler's
+  `syntaxhighlighting` (false: the text carries no highlighting codes).
 
 Added on 2026-11-24 (fifth batch):
 

@@ -229,11 +229,14 @@ static void visitObjectAddresses(const UnrealReader& reader, ProcessHandle& proc
     constexpr uint32_t kBlock = 4096;   // items per read
     std::vector<uint8_t> block(size_t(kBlock) * layout.objectItemSize);
     for (int32_t first = 0; first < last; ) {
-        const uint32_t chunk = static_cast<uint32_t>(first) / layout.objectsChunkElements;
-        const uint32_t slot = static_cast<uint32_t>(first) % layout.objectsChunkElements;
-        const uint32_t inChunk = std::min<uint32_t>(layout.objectsChunkElements - slot, static_cast<uint32_t>(last - first));
+        // Before Unreal 4.20 the items are one flat array (objectsFlat), as
+        // objectAt reads them; later they sit in chunks.
+        const uint32_t chunk = layout.objectsFlat ? 0 : static_cast<uint32_t>(first) / layout.objectsChunkElements;
+        const uint32_t slot = layout.objectsFlat ? static_cast<uint32_t>(first) : static_cast<uint32_t>(first) % layout.objectsChunkElements;
+        const uint32_t inChunk = layout.objectsFlat ? static_cast<uint32_t>(last - first)
+                                                    : std::min<uint32_t>(layout.objectsChunkElements - slot, static_cast<uint32_t>(last - first));
         const uint32_t n = std::min(inChunk, kBlock);
-        auto chunkBase = readPointer(*chunks + uint64_t(chunk) * width);
+        auto chunkBase = layout.objectsFlat ? chunks : readPointer(*chunks + uint64_t(chunk) * width);
         if (chunkBase && *chunkBase) {
             const size_t bytes = size_t(n) * layout.objectItemSize;
             auto read = process.read(*chunkBase + uint64_t(slot) * layout.objectItemSize, block.data(), bytes);

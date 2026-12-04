@@ -13,6 +13,7 @@ namespace ce { void markLuaStateStart(struct lua_State* L); }
 #include "gui/canvaswidget.hpp"
 #include "gui/code_editor.hpp"
 #include "scripting/lua_picture.hpp"
+#include "core/table_forms.hpp"
 
 extern "C" {
 #include <lua.h>
@@ -20,6 +21,8 @@ extern "C" {
 }
 
 #include <QWidget>
+#include <QStyleOptionComboBox>
+#include <QStyle>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -1476,6 +1479,18 @@ static QTabWidget* tabWidgetOfPage(QWidget* page) {
     return tabs && tabs->indexOf(page) >= 0 ? tabs : nullptr;
 }
 // pageControl.addTab(): a new page (TTabSheet) whose Caption is its tab.
+// getExtraWidth(): the pixels of a combo box that are not its text: the
+// frame and the arrow button.
+static int combobox_getExtraWidth(lua_State* L) {
+    auto* combo = qobject_cast<QComboBox*>(liveWidget(L, 1));
+    if (!combo) { lua_pushinteger(L, 0); return 1; }
+    QStyleOptionComboBox option;
+    option.initFrom(combo);
+    option.editable = combo->isEditable();
+    const QRect text = combo->style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, combo);
+    lua_pushinteger(L, std::max(0, combo->width() - text.width()));
+    return 1;
+}
 static int pagecontrol_addTab(lua_State* L) {
     auto* tabs = qobject_cast<QTabWidget*>(liveWidget(L, 1));
     if (!tabs) return luaL_error(L, "addTab needs a page control");
@@ -1789,6 +1804,7 @@ static int tier2Index(lua_State* L, QWidget* w, const char* key, bool children) 
         if (!strcmp(key, "Items")) { pushStrings(L, w); return 1; }
         if (!strcmp(key, "ItemIndex")) { lua_pushinteger(L, combo->currentIndex()); return 1; }
         if (!strcmp(key, "Text")) { lua_pushstring(L, combo->currentText().toUtf8().constData()); return 1; }
+        if (!strcmp(key, "getExtraWidth")) return method(combobox_getExtraWidth);
     }
     if (auto* list = qobject_cast<QListWidget*>(w)) {
         if (!strcmp(key, "Items")) { pushStrings(L, w); return 1; }
@@ -1842,6 +1858,12 @@ static int tier2Index(lua_State* L, QWidget* w, const char* key, bool children) 
     }
     if (isFindDialog(w)) {
         if (!strcmp(key, "execute") || !strcmp(key, "Execute")) return method(finddialog_execute);
+        if (!strcmp(key, "OnFind")) { pushStoredCallback(L, w, changeCallbacks); return 1; }
+        if (!strcmp(key, "OnHelp")) {
+            auto* help = w->findChild<QPushButton*>("ceFindHelp");
+            if (help) pushStoredCallback(L, help, changeCallbacks); else lua_pushnil(L);
+            return 1;
+        }
         if (!strcmp(key, "FindText")) {
             auto* text = w->findChild<QLineEdit*>("ceFindText");
             lua_pushstring(L, text ? text->text().toUtf8().constData() : "");
@@ -2023,6 +2045,22 @@ static bool tier2NewIndex(lua_State* L, QWidget* w, const char* key) {
             if (auto* find = w->findChild<QPushButton*>("ceFindButton")) return bindChange(find, &QPushButton::clicked);
             return true;
         }
+        if (!strcmp(key, "OnHelp")) {
+            // Kept on the Help button, so OnFind (kept on the dialog) stays.
+            if (auto* help = w->findChild<QPushButton*>("ceFindHelp")) {
+                clearCallback(help, changeCallbacks);
+                help->setVisible(!lua_isnil(L, 3));
+                if (lua_isnil(L, 3)) return true;
+                luaL_checktype(L, 3, LUA_TFUNCTION);
+                const int ref = storeCallback(L, 3);
+                CallbackBinding binding;
+                binding.ref = ref;
+                QWidget* dialog = w;
+                binding.connection = QObject::connect(help, &QPushButton::clicked, [ref, dialog]() { invokeLuaCallback(ref, dialog); });
+                changeCallbacks[help] = binding;
+            }
+            return true;
+        }
     }
     if (auto* dialog = qobject_cast<QFileDialog*>(w)) {
         if (!strcmp(key, "Filter")) { dialog->setNameFilter(qtFilter(QString::fromUtf8(luaL_checkstring(L, 3)))); return true; }
@@ -2142,9 +2180,15 @@ static int l_createFindDialog(lua_State* L) {
     auto* find = new QPushButton(QObject::tr("Find Next"), dialog);
     find->setObjectName("ceFindButton");
     find->setDefault(true);
+    // Help, shown once OnHelp is set (CE shows it with frShowHelp).
+    auto* help = new QPushButton(QObject::tr("Help"), dialog);
+    help->setObjectName("ceFindHelp");
+    help->hide();
+    trackDestroyed(help);
     row->addWidget(text, 1);
     row->addWidget(matchCase);
     row->addWidget(find);
+    row->addWidget(help);
     trackDestroyed(dialog);
     pushWidget(L, dialog);
     return 1;
@@ -2590,7 +2634,7 @@ static QWidget* buildLfm(lua_State* L, const LfmObject& obj, QWidget* parent) {
     QWidget* w = nullptr;
     QTimer* timer = nullptr;
     if (kind == "form" || (!parent && kind.endsWith("form"))) { w = new QWidget(nullptr); w->setWindowTitle(QString::fromStdString(obj.name)); }
-    else if (kind == "button" || kind == "bitbtn" || kind == "speedbutton") w = new QPushButton(parent);
+    else if (kind == "button" || kind == "bitbtn" || kind == "speedbutton" || kind == "custombutton") w = new QPushButton(parent);
     else if (kind == "label") w = new QLabel(parent);
     else if (kind == "edit") w = new QLineEdit(parent);
     else if (kind == "memo") w = new QPlainTextEdit(parent);
@@ -2665,12 +2709,139 @@ static QWidget* buildLfm(lua_State* L, const LfmObject& obj, QWidget* parent) {
     if (parent) w->setGeometry(left, top, width, height);
     else { w->resize(std::max(width, 50), std::max(height, 30)); if (left || top) w->move(left, top); }
     for (const auto& child : obj.children) buildLfm(L, child, w);
-    for (const auto& [key, function] : events) setEvent(L, self, key.c_str(), function, widget_newindex);
+    for (const auto& [key, function] : events) {
+        setEvent(L, self, key.c_str(), function, widget_newindex);
+        w->setProperty(("ceLfmEvent." + key).c_str(), QString::fromStdString(function));   // saveToFile writes it back
+    }
     if (timer && timerEnabled && !events.empty()) timer->start();
     w->setVisible(visible && !timer);
     lua_pop(L, 1);
     return w;
 }
+// A form as Lazarus form text, which createFormFromFile reads back:
+// CE's saveToFile and saveToStream. The controls Lua made or a form file
+// named, with their place, text, lists, state and the handlers a form file
+// named (a handler set from Lua is a function, not a name, and is not
+// written).
+static QString lfmQuoted(const QString& text) {
+    QString out;
+    bool open = false;
+    for (const QChar c : text) {
+        if (c.unicode() < 32) {
+            if (open) { out += '\''; open = false; }
+            out += '#' + QString::number(c.unicode());
+            continue;
+        }
+        if (!open) { out += '\''; open = true; }
+        out += c;
+        if (c == '\'') out += '\'';
+    }
+    if (open) out += '\'';
+    return out.isEmpty() ? QStringLiteral("''") : out;
+}
+static QString lfmClass(QWidget* w, bool top) {
+    if (top) return "TCEForm";
+    if (w->property("ceTimer").isValid()) return "TCETimer";
+    if (dynamic_cast<LuaRadioGroup*>(w)) return "TCERadioGroup";
+    if (qobject_cast<QPushButton*>(w)) return "TCEButton";
+    if (qobject_cast<QCheckBox*>(w)) return "TCECheckbox";
+    if (qobject_cast<QRadioButton*>(w)) return "TCERadioButton";
+    if (qobject_cast<QLabel*>(w)) return "TCELabel";
+    if (qobject_cast<QLineEdit*>(w)) return "TCEEdit";
+    if (qobject_cast<QPlainTextEdit*>(w)) return "TCEMemo";
+    if (qobject_cast<QGroupBox*>(w)) return "TCEGroupBox";
+    if (qobject_cast<QListWidget*>(w)) return "TCEListBox";
+    if (qobject_cast<QComboBox*>(w)) return "TCEComboBox";
+    if (qobject_cast<QProgressBar*>(w)) return "TCEProgressBar";
+    if (qobject_cast<QSlider*>(w)) return "TCETrackBar";
+    if (qobject_cast<QTabWidget*>(w)) return "TCEPageControl";
+    if (qobject_cast<QFrame*>(w) && !qobject_cast<QAbstractScrollArea*>(w)) return "TCEPanel";
+    return {};
+}
+static void writeLfm(QWidget* w, int depth, QString& out) {
+    const bool top = depth == 0;
+    const QString cls = lfmClass(w, top);
+    const QString indent(depth * 2, ' ');
+    QString name = w->objectName();
+    if (name.isEmpty() && top) name = "UDF1";
+    out += indent + "object " + name + ": " + cls + "\n";
+    auto line = [&](const QString& key, const QString& value) { out += indent + "  " + key + " = " + value + "\n"; };
+    auto* timer = w->property("ceTimer").value<QTimer*>();
+    if (timer) {
+        line("Interval", QString::number(timer->interval()));
+        line("Enabled", timer->isActive() ? "True" : "False");
+    } else {
+        line("Left", QString::number(w->x()));
+        line("Top", QString::number(w->y()));
+        line(top ? "ClientWidth" : "Width", QString::number(w->width()));
+        line(top ? "ClientHeight" : "Height", QString::number(w->height()));
+        if (!top && w->isHidden()) line("Visible", "False");
+        if (!w->isEnabled()) line("Enabled", "False");
+    }
+    QString caption;
+    if (top) caption = w->windowTitle();
+    else if (auto* b = qobject_cast<QAbstractButton*>(w)) caption = b->text();
+    else if (auto* l = qobject_cast<QLabel*>(w)) caption = l->text();
+    else if (auto* g = qobject_cast<QGroupBox*>(w)) caption = g->title();
+    if (!caption.isEmpty()) line("Caption", lfmQuoted(caption));
+    if (auto* e = qobject_cast<QLineEdit*>(w)) line("Text", lfmQuoted(e->text()));
+    if (auto* b = qobject_cast<QAbstractButton*>(w); b && b->isCheckable() && !qobject_cast<QPushButton*>(w))
+        line("Checked", b->isChecked() ? "True" : "False");
+    if (!w->toolTip().isEmpty()) line("Hint", lfmQuoted(w->toolTip()));
+    const bool lines = qobject_cast<QPlainTextEdit*>(w) != nullptr;
+    if (lines || qobject_cast<QListWidget*>(w) || qobject_cast<QComboBox*>(w) || dynamic_cast<LuaRadioGroup*>(w)) {
+        const QStringList items = stringsOf(w);
+        if (!items.isEmpty()) {
+            out += indent + "  " + (lines ? "Lines.Strings" : "Items.Strings") + " = (\n";
+            for (const auto& item : items) out += indent + "    " + lfmQuoted(item) + "\n";
+            out += indent + "  )\n";
+        }
+    }
+    if (auto* c = qobject_cast<QComboBox*>(w)) line("ItemIndex", QString::number(c->currentIndex()));
+    else if (auto* l = qobject_cast<QListWidget*>(w)) line("ItemIndex", QString::number(l->currentRow()));
+    else if (auto* r = dynamic_cast<LuaRadioGroup*>(w)) line("ItemIndex", QString::number(r->index()));
+    if (auto* p = qobject_cast<QProgressBar*>(w)) {
+        line("Min", QString::number(p->minimum())); line("Max", QString::number(p->maximum())); line("Position", QString::number(p->value()));
+    } else if (auto* sl = qobject_cast<QSlider*>(w)) {
+        line("Min", QString::number(sl->minimum())); line("Max", QString::number(sl->maximum())); line("Position", QString::number(sl->value()));
+    }
+    for (const QByteArray& key : w->dynamicPropertyNames())
+        if (key.startsWith("ceLfmEvent.")) line(QString::fromUtf8(key.mid(11)), w->property(key).toString());
+    // Children of a form, a panel or a group box, in the order they were made.
+    const bool container = top || qobject_cast<QGroupBox*>(w) || cls == "TCEPanel";
+    if (container && !dynamic_cast<LuaRadioGroup*>(w) && !timer)
+        for (QObject* child : w->children()) {
+            auto* cw = qobject_cast<QWidget*>(child);
+            if (!cw || cw->isWindow() || cw->objectName().isEmpty() || cw->objectName().startsWith("qt_")) continue;
+            if (lfmClass(cw, false).isEmpty() || depth > 60) continue;
+            writeLfm(cw, depth + 1, out);
+        }
+    out += indent + "end\n";
+}
+static QByteArray formLfm(QWidget* form) {
+    QString out;
+    writeLfm(form, 0, out);
+    return out.toUtf8();
+}
+static int l_form_saveToFile(lua_State* L) {
+    auto* w = liveWidget(L, 1);
+    QFile file(QString::fromUtf8(luaL_checkstring(L, 2)));
+    const QByteArray text = formLfm(w);
+    lua_pushboolean(L, file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size());
+    return 1;
+}
+static int l_form_saveToStream(lua_State* L) {   // (form, stream): the text written at the stream's position
+    auto* w = liveWidget(L, 1);
+    luaL_checkany(L, 2);
+    const QByteArray text = formLfm(w);
+    lua_getfield(L, 2, "writeString");
+    if (!lua_isfunction(L, -1)) return luaL_error(L, "saveToStream: not a stream");
+    lua_pushvalue(L, 2);
+    lua_pushlstring(L, text.constData(), static_cast<size_t>(text.size()));
+    lua_call(L, 2, 0);
+    return 0;
+}
+
 // createFormFromFile(path): the form of a Lazarus .LFM text file, hidden
 // until shown; its controls are found by Name (form.Button1) and its event
 // handlers are the global Lua functions the file names.
@@ -2725,6 +2896,49 @@ static int l_createFormFromStream(lua_State* L) {
     form->hide();
     pushWidget(L, form);
     return 1;
+}
+
+// A table's own forms (<Forms> in a .CT): each is built from its Lazarus
+// form text, hidden, and set as the global of its name (UDF1, CETrainer)
+// before the table's Lua runs, as Cheat Engine does. The forms of the
+// previous table go when the next one's are made.
+static std::vector<QPointer<QWidget>> tableForms;
+static int l_buildTableForm(lua_State* L) {   // (name, text): run under lua_pcall
+    const std::string text = luaL_checkstring(L, 2);
+    LfmObject root;
+    std::string error;
+    if (!LfmParser(text).parse(root, error)) return luaL_error(L, "%s", error.c_str());
+    QWidget* form = buildLfm(L, root, nullptr);
+    if (!form) return luaL_error(L, "the form has no window");
+    form->hide();
+    tableForms.emplace_back(form);
+    pushWidget(L, form);
+    lua_setglobal(L, luaL_checkstring(L, 1));
+    return 0;
+}
+
+int createTableForms(lua_State* L, const std::string& rawFormsXml, std::string* problems) {
+    for (auto& form : tableForms) if (form) form->deleteLater();
+    tableForms.clear();
+    if (!L) return 0;
+    int made = 0;
+    for (const auto& form : ce::tableFormsFromXml(rawFormsXml)) {
+        std::string error;
+        const bool isName = !form.name.empty() && std::all_of(form.name.begin(), form.name.end(),
+            [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+        auto text = isName ? ce::tableFormText(form, &error) : std::nullopt;
+        if (!isName) error = "its name is not a Lua name";
+        if (text) {
+            lua_pushcfunction(L, l_buildTableForm);
+            lua_pushstring(L, form.name.c_str());
+            lua_pushlstring(L, text->data(), text->size());
+            if (lua_pcall(L, 2, 0, 0) == LUA_OK) { ++made; continue; }
+            error = lua_tostring(L, -1) ? lua_tostring(L, -1) : "error";
+            lua_pop(L, 1);
+        }
+        if (problems) *problems += (problems->empty() ? "" : "\n") + form.name + ": " + error;
+    }
+    return made;
 }
 
 // ── Property get ──
@@ -3131,6 +3345,23 @@ static int widget_index_raw(lua_State* L) {
             }
             return 0;
         });
+        return 1;
+    }
+    if (w->isWindow() && !lw->timer && !strcmp(key, "printToRasterImage")) {
+        // printToRasterImage(bitmap): the form as it looks, drawn into a
+        // Bitmap or Picture (sized to the form).
+        lua_pushcfunction(L, [](lua_State* L) -> int {
+            auto* form = liveWidget(L, 1);
+            auto image = pictureImageAt(L, 2);
+            if (!image) return luaL_error(L, "printToRasterImage: give it a bitmap (createBitmap)");
+            *image = form->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+            return 0;
+        });
+        return 1;
+    }
+    if (w->isWindow() && !lw->timer && (!strcmp(key, "saveToFile") || !strcmp(key, "saveToStream"))) {
+        if (!strcmp(key, "saveToFile")) lua_pushcfunction(L, ce::guardFileWrite<l_form_saveToFile>);
+        else lua_pushcfunction(L, l_form_saveToStream);
         return 1;
     }
     if (!strcmp(key, "centerScreen") || !strcmp(key, "Centered")) {
@@ -4184,8 +4415,7 @@ function createDiagram(owner)
     box.repaint()
     return l
   end
-  d.saveToFile = function(_, path)
-    if path == nil then path = _ end
+  local function diagramText()
     local out = {"return {blocks = {"}
     local index = {}
     for i, b in ipairs(blocks) do
@@ -4200,17 +4430,38 @@ function createDiagram(owner)
       out[#out + 1] = string.format("{%d, %d, %d, %d},", index[l.Source.Block], l.Source.Side, index[l.Destination.Block], l.Destination.Side)
     end
     out[#out + 1] = "}}"
+    return table.concat(out, "\n")
+  end
+  d.saveToFile = function(_, path)
+    if path == nil then path = _ end
     -- A table's Lua may not write files unless the user allows it: then false and why.
     local opened, f = pcall(io.open, path, "w")
     if not opened or not f then return false, opened and "cannot write " .. tostring(path) or f end
-    f:write(table.concat(out, "\n")) f:close()
+    f:write(diagramText()) f:close()
     return true
+  end
+  -- saveToStream(stream) and loadFromStream(stream): the same text, written
+  -- at the stream's position and read from there to its end.
+  d.saveToStream = function(_, stream)
+    if stream == nil then stream = _ end
+    stream.writeString(diagramText())
+    return true
+  end
+  local loadText
+  d.loadFromStream = function(_, stream)
+    if stream == nil then stream = _ end
+    local left = (stream.Size or 0) - (stream.Position or 0)
+    if left <= 0 or left > 16 * 1024 * 1024 then return false end
+    return loadText(stream.readString(left))
   end
   d.loadFromFile = function(_, path)
     if path == nil then path = _ end
     local opened, f = pcall(io.open, path, "r")
     if not opened or not f then return false, opened and "cannot read " .. tostring(path) or f end
     local text = f:read("a") f:close()
+    return loadText(text)
+  end
+  loadText = function(text)
     local chunk = load(text, "=diagram", "t", {})
     if not chunk then return false end
     local ok, state = pcall(chunk)
@@ -4225,6 +4476,20 @@ function createDiagram(owner)
     end
     box.repaint()
     return true
+  end
+  -- getObjectAt({x, y}) (or x, y): the topmost block there, in the
+  -- diagram's own units, or nil.
+  d.getObjectAt = function(...)
+    local args = {...}
+    if args[1] == d then table.remove(args, 1) end
+    local x, y = args[1], args[2]
+    if type(x) == "table" then x, y = x.x or x.X or x[1], x.y or x.Y or x[2] end
+    if type(x) ~= "number" or type(y) ~= "number" then return nil end
+    for i = #blocks, 1, -1 do
+      local b = blocks[i]
+      if b.Visible ~= false and x >= b.X and x < b.X + b.Width and y >= b.Y and y < b.Y + b.Height then return b end
+    end
+    return nil
   end
   d.saveAsImage = function() return false, "not available in Wolf CE" end
   local diagram = proxy(box, d)

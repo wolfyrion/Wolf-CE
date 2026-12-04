@@ -216,6 +216,7 @@ int main(int argc, char* argv[]) {
     test_table_search_links();
     test_cheat_creator_request();
     test_embedded_table_files();
+    test_table_forms();
     test_table_updates();
     test_gamepad();
     test_overlay_text();

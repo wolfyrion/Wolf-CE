@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cecore VERSION 2.2.14 LANGUAGES C CXX)
+project(cecore VERSION 2.2.15 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -251,6 +251,7 @@ add_library(cecore SHARED
     core/expression.cpp
     core/ct_file.cpp
     core/table_files.cpp
+    core/table_forms.cpp
     core/rpgmaker_save.cpp
     core/gamemaker_data.cpp
     core/gamemaker_values.cpp
@@ -1480,7 +1481,7 @@ include(CPack)
 if(CECORE_FUZZ)
     target_compile_options(cecore PRIVATE ${CECORE_FUZZ_FLAGS})
     target_link_options(cecore PRIVATE -fsanitize=address,undefined)
-    set(CECORE_FUZZERS table_catalog json cheat_table wce trainer elf_symbols dwarf cetrainer expression table_file unreal rtti redscripts red4_types app_update il2cpp_instances godot python luajit rpgmaker_save gamemaker_data gamemaker_values re_engine v8_values java_histogram mono_dump dac_reply il2cpp_metadata il2cpp_binary pe console_cheats appearance game_profile rom_patch console_query gdb_remote ceserver_thread)
+    set(CECORE_FUZZERS table_catalog json cheat_table wce trainer elf_symbols dwarf cetrainer expression table_file unreal rtti redscripts red4_types app_update il2cpp_instances godot python luajit rpgmaker_save gamemaker_data gamemaker_values re_engine v8_values java_histogram mono_dump dac_reply il2cpp_metadata il2cpp_binary pe console_cheats appearance game_profile rom_patch console_query gdb_remote ceserver_thread table_forms)
     add_custom_target(fuzzers)
     foreach(name IN LISTS CECORE_FUZZERS)
         add_executable(fuzz_${name} fuzz/fuzz_${name}.cpp)

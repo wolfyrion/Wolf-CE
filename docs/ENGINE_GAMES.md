@@ -38,27 +38,27 @@ the engine of every Unreal game here but Days Gone.
 | Game | Unreal | Checked |
 |---|---|---|
 | Remnant: From the Ashes | 4.22 | running (names, objects, calls into the game) |
-| Mortal Shell | 4.25 | not yet |
+| Mortal Shell | 4.25 | running, under Proton (2026-12-04, reads only, at the main menu): 224,167 objects; `LocalPlayer.PlayerController` (+0x30) points to the live `MainMenuPC_C`, its `PlayerState` (+0x228) to the live `PlayerState`; the game kept running |
 | The King of Fighters XV | 4.26 | online game: not checked |
-| Atomic Heart | 4.27 | not yet |
+| Atomic Heart | 4.27 | running, under Proton (2026-12-04, reads only): 92,364 objects, the live `LocalPlayer_0`. Started through Aurora (Cheat Happens), which the owner found makes some games crash, it ends by itself about three minutes after it starts (its own report: the game thread waited 120 s for the render thread), also once when Wolf CE never read it |
 | The First Berserker: Khazan | 4.27 | not yet |
 | Witchfire | 4.27 | not yet |
 | Hogwarts Legacy | 4.27, modified | running (425,955 objects, Actor and Character properties) |
 | Stellar Blade | 4.26, by its build name in the program (UTF-16) | not yet |
-| Lies of P | 4.27 (file version 4.27.2) | not yet |
+| Lies of P | 4.27 (file version 4.27.2) | running, under Proton (2026-12-04, reads only, at the title screen): 132,174 objects; `LocalPlayer.PlayerController` (+0x30) points to the live `LPCControllerDefault`, its `PlayerState` (+0x1E8) to the live `PlayerState`; no pawn before a save is loaded; the game kept running |
 | Mortal Kombat 1 | 4.27 (file version) | online parts: not checked |
-| Ace Combat 7 | 4.18, by its build name in the program | not yet |
-| Myst | 5.3 (file version 5.3.2) | not yet: the library's only 5.3 game |
+| Ace Combat 7 | 4.18, by its build name in the program | running, under Proton (2026-12-04, reads only, at the menu): the old name table and the flat object array (`--legacy`), 159,373 objects; `LocalPlayer.PlayerController` (+0x30) points to the live `NimbusPlayerController_0`, its `Pawn` (+0x370) to the menu's `UIPawn_0` and `PlayerState` (+0x388) to the live `PlayerState`. A search by name found nothing on the flat array before this check (fixed: it read it as chunks); the game kept running |
+| Myst | 5.3 (file version 5.3.2) | running, under Proton (2026-12-04, 2.2.14, at the main menu, reads only): GNames and GObjects found by themselves in about a minute, 70,576 objects, engine and game classes with their properties; the live `MystPlayerController_C`, whose `Controller.Pawn` (+0x368) and `Character` (+0x378) both point to the live `MystPlayerCharacter_C`, `PlayerState` (+0x330) to the live `PlayerState` and `PlayerCameraManager` (+0x3E0) to the live camera manager; the game kept running |
 | Black Myth: Wukong | 5.0 | running (200,047 objects, the player's controller and character) |
-| Lords of the Fallen | 5.1 | Easy Anti-Cheat: offline only; not yet |
+| Lords of the Fallen | 5.1 | running offline, under Proton (2026-12-04, 2.2.14, at the main menu, reads only): GNames and GObjects found by themselves, 169,178 objects, classes with their properties; the live `AnathemaMainMenuCharacterController_BP_C`, whose `PlayerState` (+0x2A8), `Pawn` (+0x2E0) and `PlayerCameraManager` (+0x360) point to the live `LOTF2PlayerState_BP_C`, `CustomizationCharacter_C` and camera manager; the game kept running. Easy Anti-Cheat guards online play: offline only |
 | Robocop: Rogue City | 5.2 | running, under Proton (2026-11-29): 170,269 objects, engine classes with their properties, the game's own classes (`/Script/Game.LootItem`...); the game kept running. Started through Aurora (Cheat Happens) it ends within two minutes on this PC, with or without Wolf CE |
 | Clair Obscur: Expedition 33 | 5.4 (file version 5.4.4) | running, under Proton (2026-11-29): 233,135 objects, engine classes with their properties, 117 game classes under `/Script/SandFall`; the game kept running |
 | Greedland | 5.5 | running, under Proton (2026-11-29): tables found without addresses in about a second, 62,764 objects, engine and game classes with their properties; the game kept running |
 | Days Gone | not named in the program (its file version is the game's, 1.36) | not yet |
 
-Open: a property's value read and written in an Unreal 5 game of 5.1 or
-later, a running game on 5.1 (Lords of the Fallen) and 5.3 (Myst), and what
-5.6 and 5.7 changed, for which the library has no game.
+Open: a property's value written in an Unreal 5 game of 5.1 or later (read
+on 5.1 and 5.3), and what 5.6 and 5.7 changed, for which the library has no
+game.
 
 ## Godot
 
@@ -119,7 +119,7 @@ Read from the files on 2026-11-29 (no game was started):
 | Indiana Jones and the Great Circle | id Tech 7 | 13,968 | 395 classes with "player" in the name |
 | Horizon Zero Dawn | Decima | 7,928 | `Player : NetReplicatedObject, RTTIObject, WeakPtrTarget`. Running under Proton (2026-11-30, 2.2.3): `Player` first of the likely classes; the live object belongs to `PlayerGame : Player` (one object, none under `Player` itself), two `PlayerGameState`, and one `PlayerProfile` that the program points to at `HorizonZeroDawn.exe+7152580` |
 | NieR:Automata | PlatinumGames | 2,769 | `UIPlayerHpGauge` and 18 more |
-| Portal | Source, native Linux (32-bit) | `portal/bin/server.so` 1,753, `client.so` 1,166, `bin/engine.so` 530 | `CBasePlayer`, `C_Portal_Player : C_BaseHLPlayer, C_BasePlayer` (from the files, 2026-11-30) |
+| Portal | Source, native Linux (32-bit) | `portal/bin/server.so` 1,753, `client.so` 1,166, `bin/engine.so` 530 | `CBasePlayer`, `C_Portal_Player : C_BaseHLPlayer, C_BasePlayer` (from the files, 2026-11-30). Running (2026-12-04, 2.2.14, in a level, reads only): 1,748 classes of `server.so`, `CPortal_Player : CAI_ExpresserHost<CHL2_Player>, CHL2_Player, CBasePlayer` with one live object that three places in `server.so` point to (`server.so+DFD044`...); health 100 at ten places in it, the first `[server.so+DFD044]+F0` |
 | Legend of Grimrock | its own, native Linux (32-bit, built without PIE) | 171 | `engine::CharacterController` first of the likely classes (from the file, 2026-12-02; 2.2.8 found none: a program built without PIE was not read until 2.2.9) |
 | Undertale | GameMaker runner, native Linux (32-bit, built without PIE) | 105 (the runner's own C++) | the runner's classes only; the game's values are GameMaker variables (`engine_find_value`). From the file, 2026-12-02; 2.2.8 found none |
 | Dota 2 | Source 2, native Linux | `game/dota/bin/linuxsteamrt64/libserver.so` 16,370, the `dota2` program 14 | from the files, 2026-12-02 (an online game: not read while running) |

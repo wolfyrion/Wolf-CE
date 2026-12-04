@@ -2945,8 +2945,12 @@ void test_unreal_finder() {
         auto second = reader.objectAt(1);
         auto object = second ? reader.object(*second) : std::nullopt;
         flat = object && object->name == "Package";
+        // A search by name walks the same flat array (Ace Combat 7, 4.18,
+        // found nothing by name before).
+        auto byName = reader.findObjects("Package", 4);
+        flat = flat && byName.size() == 1 && byName[0].address == *second;
     }
-    printf("  a flat object array (before UE 4.20) with 16-byte items and shifted name text: %s\n", flat ? "OK" : "FAILED");
+    printf("  a flat object array (before UE 4.20) with 16-byte items and shifted name text, found by name: %s\n", flat ? "OK" : "FAILED");
 
     // UE 4.22 as shipped (Remnant: From the Ashes): the game module holds
     // only a pointer to the array, which FName::GetNames allocated on the

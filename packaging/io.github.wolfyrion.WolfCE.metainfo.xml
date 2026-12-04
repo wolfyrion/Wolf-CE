@@ -41,6 +41,13 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.15" date="2026-12-04">
+      <description>
+        <p>The windows a Cheat Engine table keeps are built when the table
+        loads, so its Lua can show them. Unreal Engine games before 4.20 find
+        objects by name, and more Lua class members work.</p>
+      </description>
+    </release>
     <release version="2.2.14" date="2026-12-04">
       <description>
         <p>Game profiles name the Unreal Engine version of more games, and

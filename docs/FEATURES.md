@@ -123,7 +123,8 @@ The short list is in the [README](../README.md). This page keeps the long one.
 - **More of CE's Lua API:** 487 of CE 7.7.1's 594 global functions (most of
   the rest belong to CE's own windows or its Windows driver), including
   menus, popup menus, list and combo boxes, file dialogs, Lazarus `.LFM` forms
-  (`createFormFromFile`), custom Auto Assembler commands and assemblers,
+  (`createFormFromFile`), the forms a table keeps (`UDF1`, a trainer's
+  `CETrainer`), custom Auto Assembler commands and assemblers,
   symbol lookup callbacks, files embedded in tables (`findTableFile`),
   `executeCode*` (also in Windows games under Wine and Proton, 32-bit too),
   C code compiled into the game (`compile`), SQLite databases, pipes and TCP

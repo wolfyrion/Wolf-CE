@@ -10,8 +10,10 @@
 #include "scripting/gui_lua_globals.hpp"
 #include "scripting/lua_gui.hpp"
 #include "scripting/lua_picture.hpp"
+#include "core/table_files.hpp"
 
 #include <QTimer>
+#include <QPointer>
 #include <functional>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -511,6 +513,12 @@ int main(int argc, char** argv) {
         "  local e = createDiagram(f) assert(e.loadFromFile('" + diagramFile + "')) "
         "  assert(e.BlockCount == 2 and e.LinkCount == 1 and e.Block[1].Caption == 'inventory' and e.Block[0].Strings[1] == 'health') "
         "else assert(saved == false and tostring(why):find('blocked')) end "
+        // The same through a stream, and the block under a point.
+        "local st = createMemoryStream() assert(d.saveToStream(st)) st.Position = 0 "
+        "local g = createDiagram(f) assert(g.loadFromStream(st)) "
+        "assert(g.BlockCount == 2 and g.LinkCount == 1 and g.Block[1].Caption == 'inventory', 'stream') "
+        "assert(d.getObjectAt({a.X + 1, a.Y + 1}) == a and d:getObjectAt(b.X + 2, b.Y + 2) == b, 'getObjectAt') "
+        "assert(d.getObjectAt({-50, -50}) == nil, 'nothing there') "
         "a.destroy() assert(d.BlockCount == 1 and d.LinkCount == 0) "
         "local v = createVirtualStringTree(f) "
         "v.OnGetText = function(sender, index, column, node, kind) return 'row ' .. index end "
@@ -578,6 +586,74 @@ int main(int argc, char** argv) {
     bool tier2Gui = tier2Error.empty() && lfmEvent;
     printf("GUI Lua tier 2 (menus, lists, dialogs, LFM forms): %s %s\n", tier2Gui ? "OK" : "FAILED", tier2Error.c_str());
     printf("GUI Lua dot-call methods: %s, processMessages: %s\n", dotCalls ? "OK" : "FAILED", pumps ? "OK" : "FAILED");
+    // A table's own forms (<Forms> in a .CT): a binary Lazarus form stream,
+    // encoded as Cheat Engine keeps it, becomes the global UDF1 before the
+    // table's Lua runs; its button's OnClick is a function the table defines.
+    bool tableFormsOk = false;
+    {
+        auto ss = [](const std::string& v) { return std::string(1, char(v.size())) + v; };
+        const std::string stream = "TPF0" + ss("TCEForm") + ss("UDF1") + ss("Caption") + "\x06" + ss("My trainer")
+            + ss("ClientWidth") + "\x03\x2C\x01" + ss("OnClose") + "\x07" + ss("UDF1Close") + std::string(1, '\0')
+            + ss("TCEButton") + ss("CEButton1") + ss("Caption") + "\x06" + ss("Infinite health")
+            + ss("OnClick") + "\x07" + ss("CEButton1Click") + std::string(1, '\0') + std::string(1, '\0')
+            + std::string(1, '\0');
+        const auto encoded = ce::encodeTableFile(stream);
+        const std::string forms = "<UDF1 Class=\"TCEForm\" Encoding=\"Ascii85\">" + encoded.value_or("") + "</UDF1>"
+                                  "<Bad Class=\"TCEForm\" Encoding=\"Ascii85\">0000</Bad>";
+        std::string problems;
+        const int made = ce::createTableForms(engine.state(), forms, &problems);
+        QPointer<QWidget> window;
+        for (auto* w : QApplication::topLevelWidgets()) if (w->objectName() == "UDF1") window = w;
+        const std::string luaError = engine.execute(
+            "assert(UDF1 and UDF1.Caption == 'My trainer', 'UDF1') "
+            "assert(UDF1.CEButton1.Caption == 'Infinite health', 'button') "
+            "assert(not UDF1.Visible, 'hidden until shown') "
+            "function CEButton1Click(sender) _G.tableFormClicked = sender.Caption end");
+        if (window) if (auto* b = window->findChild<QPushButton*>("CEButton1")) b->click();
+        const bool clicked = engine.execute("assert(tableFormClicked == 'Infinite health')").empty();
+        // The next table's forms replace these.
+        ce::createTableForms(engine.state(), "", nullptr);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        tableFormsOk = made == 1 && problems.rfind("Bad: ", 0) == 0 && luaError.empty() && clicked && !window;
+        if (!tableFormsOk) printf("  made %d, problems '%s', %s, clicked %d, closed %d\n", made, problems.c_str(), luaError.c_str(), clicked, !window);
+    }
+    printf("GUI Lua a table's own forms (UDF1 from <Forms>): %s\n", tableFormsOk ? "OK" : "FAILED");
+    // A form saves itself as form text that reads back (saveToStream), and
+    // saveToFile is a file write, blocked unless unsafe Lua is allowed.
+    const std::string saveError = engine.execute(
+        "local f = createForm(false) f.Caption = \"Saved 'form'\" f.Name = 'SaveForm' "
+        "local b = createButton(f) b.Name = 'GoButton' b.Caption = 'Go' b.Left = 12 b.Top = 7 "
+        "local p = createPanel(f) p.Name = 'Box' local e = createEdit(p) e.Name = 'Inner' e.Text = 'a#b' "
+        "local c = createCheckBox(f) c.Name = 'Check' c.Caption = 'On' c.Checked = true "
+        "local l = createListBox(f) l.Name = 'List' l.Items.add('one') l.Items.add('two') l.ItemIndex = 1 "
+        "local m = createMemo(f) m.Name = 'Notes' m.Lines.Text = 'first\\nsecond' "
+        "local s = createMemoryStream() f.saveToStream(s) assert(s.Size > 0, 'nothing written') "
+        "local g = createFormFromStream(s) "
+        "assert(g.Caption == \"Saved 'form'\", 'caption ' .. tostring(g.Caption)) "
+        "assert(g.GoButton.Caption == 'Go' and g.GoButton.Left == 12 and g.GoButton.Top == 7, 'button') "
+        "assert(g.Inner.Text == 'a#b', 'edit in a panel') assert(g.Check.Checked == true, 'check box') "
+        "assert(g.List.Items.Count == 2 and g.List.Items[1] == 'two' and g.List.ItemIndex == 1, 'list') "
+        "assert(g.Notes.Lines.Count == 2 and g.Notes.Lines[1] == 'second', 'memo') "
+        "local ok, err = pcall(f.saveToFile, f, '/tmp/wolfce-should-not-exist.lfm') "
+        "assert(not ok and tostring(err):find('blocked'), 'saveToFile not blocked: ' .. tostring(err)) "
+        "f.destroy() g.destroy()");
+    printf("GUI Lua a form saves itself as form text (saveToStream, saveToFile blocked): %s %s\n",
+           saveError.empty() ? "OK" : "FAILED", saveError.c_str());
+    // The last members of CE's classes added on 4 December 2026.
+    const std::string lastMembersError = engine.execute(
+        "local f = createForm(false) f.Width = 200 f.Height = 120 "
+        "local c = createComboBox(f) c.Width = 150 local x = c.getExtraWidth() "
+        "assert(type(x) == 'number' and x > 0 and x < 150, 'getExtraWidth ' .. tostring(x)) "
+        "local fd = createFindDialog(f) assert(fd.OnHelp == nil, 'no help yet') "
+        "local helped = function() end fd.OnFind = function() end fd.OnHelp = helped "
+        "assert(fd.OnHelp == helped and fd.OnFind ~= nil, 'OnHelp kept apart from OnFind') "
+        "local lv = createListView(f) lv.Columns.add().Caption = 'one' local two = lv.Columns.add() two.Caption = 'two' two.Width = 77 "
+        "lv.Columns.setColumn(0, two) assert(lv.Columns[0].Caption == 'two' and lv.Columns[0].Width == 77, 'setColumn') "
+        "local bmp = createBitmap() f.printToRasterImage(bmp) assert(bmp.Width == f.Width and bmp.Height == f.Height, 'printToRasterImage') "
+        "assert(createDisassembler().syntaxhighlighting == false, 'syntaxhighlighting') "
+        "fd.destroy() f.destroy()");
+    printf("GUI Lua getExtraWidth, OnHelp, setColumn, printToRasterImage, syntaxhighlighting: %s %s\n",
+           lastMembersError.empty() ? "OK" : "FAILED", lastMembersError.c_str());
     // CE's common control members: getX/setX accessors, Tag, children,
     // events read back, ModalResult closing the form, focus.
     const std::string commonError = engine.execute(
@@ -1071,7 +1147,7 @@ int main(int argc, char** argv) {
     printf("Lua Studio: breakpoint, stack, locals, evaluate, step over, continue, stop: %s %s\n",
            studioError.empty() ? "OK" : "FAILED", studioError.c_str());
     bool ok = smallMembersError.empty() && treeNodeError.empty() && listViewError.empty() && canvasError.empty() && memberError.empty() && studioError.empty() && batch17Error.empty() && windowsError.empty() && componentError.empty() && notGlobal.empty() && common && up1 && up2 && up3 && upClamp && down1 && down2 && downEmpty && escapeClears && menuItemOk && formPaints && trainerPaints && bitmapGc && widgetGc && fontGc && canvasGc && controls && moreControls &&
-              dotCalls && pumps && tier1Gui && tier2Gui && diagramError.empty();
+              dotCalls && pumps && tier1Gui && tier2Gui && tableFormsOk && saveError.empty() && lastMembersError.empty() && diagramError.empty();
     printf("gui luaconsole smoke: %s (up=%d%d%d clamp=%d down=%d%d empty=%d escape=%d menuItem=%d)\n",
            ok ? "OK" : "FAILED", (int)up1, (int)up2, (int)up3, (int)upClamp,
            (int)down1, (int)down2, (int)downEmpty, (int)escapeClears, (int)menuItemOk);

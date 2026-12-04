@@ -368,6 +368,24 @@ int listcolumns_getColumn(lua_State* L) {
     pushListRef(L, LISTCOLUMN_MT, ref->view, nullptr, static_cast<int>(at));
     return 1;
 }
+// setColumn(index, column): column `index` takes the caption, width,
+// visibility and settings of the given column (CE: "use add instead").
+int listcolumns_setColumn(lua_State* L) {
+    auto* ref = checkListRef(L, 1, LISTCOLUMNS_MT);
+    const lua_Integer index = luaL_checkinteger(L, 2);
+    auto* from = checkListRef(L, 3, LISTCOLUMN_MT);
+    const int count = ref->view->property("ceColumns").toInt();
+    if (index < 0 || index >= count) return luaL_error(L, "setColumn: no column %d", static_cast<int>(index));
+    const int to = static_cast<int>(index), source = from->column;
+    if (from->view == ref->view && source == to) return 0;
+    ref->view->headerItem()->setText(to, from->view->headerItem()->text(source));
+    ref->view->setColumnWidth(to, from->view->columnWidth(source));
+    ref->view->setColumnHidden(to, from->view->isColumnHidden(source));
+    for (const char* key : {"AutoSize", "Alignment", "MinWidth", "MaxWidth"})
+        ref->view->setProperty(("ceColumn" + std::to_string(to) + key).c_str(),
+                               from->view->property(("ceColumn" + std::to_string(source) + key).c_str()));
+    return 0;
+}
 int listcolumns_index(lua_State* L) {
     auto* ref = checkListRef(L, 1, LISTCOLUMNS_MT);
     if (lua_type(L, 2) == LUA_TNUMBER) {
@@ -387,7 +405,8 @@ int listcolumns_index(lua_State* L) {
         });
     static const struct { const char* name; lua_CFunction f; } methods[] = {
         {"add", listcolumns_add}, {"Add", listcolumns_add}, {"clear", listcolumns_clear}, {"Clear", listcolumns_clear},
-        {"getColumn", listcolumns_getColumn}, {"delete", listcolumns_delete}, {"Delete", listcolumns_delete}};
+        {"getColumn", listcolumns_getColumn}, {"setColumn", listcolumns_setColumn},
+        {"delete", listcolumns_delete}, {"Delete", listcolumns_delete}};
     for (const auto& m : methods)
         if (!strcmp(key, m.name)) return listMethod(L, m.f);
     lua_pushnil(L);

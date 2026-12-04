@@ -281,6 +281,7 @@ void test_wine_mono_bridge();
 void test_table_search_links();
 void test_cheat_creator_request();
 void test_embedded_table_files();
+void test_table_forms();
 void test_table_updates();
 void test_gamepad();
 void test_overlay_text();

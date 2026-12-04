@@ -2,6 +2,7 @@
 /// Lua GUI bindings — create Qt widgets from Lua scripts.
 
 #include <functional>
+#include <string>
 
 struct lua_State;
 class QMainWindow;
@@ -22,4 +23,9 @@ void setLuaFormProvider(const char* name, std::function<QWidget*()> provider);
 /// taskbar or dock entry. state is CE's tbps value (0 none, 1 indeterminate,
 /// 2 normal, 4 error, 8 paused); fraction is 0 to 1.
 void setLuaProgressHandler(std::function<void(int state, double fraction)> handler);
+/// Builds the forms of a table's <Forms> section (CheatTable::rawFormsXml),
+/// hidden, as globals by their names (UDF1, CETrainer), and deletes the
+/// forms of the table before. Returns how many were made; a form that
+/// cannot be read adds a line "name: reason" to `problems`.
+int createTableForms(lua_State* L, const std::string& rawFormsXml, std::string* problems = nullptr);
 } // namespace ce

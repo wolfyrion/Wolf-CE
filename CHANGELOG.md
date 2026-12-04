@@ -3,6 +3,27 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.15: a table's own forms open (2026-12-04)
+
+- A table's own forms open: the windows a Cheat Engine table keeps in its
+  `<Forms>` (a user form such as `UDF1`, a made trainer's `CETrainer`) are
+  built when the table loads, hidden, as Lua globals of their names, so
+  the table's Lua can show them and their buttons call the table's
+  functions. Before, they were kept for saving but never made. Forms in
+  the XML layout of Cheat Engine 5 and 6 are not read; the status bar
+  names one that cannot be.
+- Unreal games before 4.20 (Ace Combat 7): finding an object or a class
+  by name (`wolfce-cli unreal --find`, `--properties Player`, the Unreal
+  Engine browser's search and the agents' tools) found nothing, because
+  the search read their flat object list as chunks. Lies of P, Mortal
+  Shell, Atomic Heart and Ace Combat 7 were read on the running games.
+- Lua: a form saves itself as Lazarus form text (`saveToFile`,
+  `saveToStream`), which `createFormFromFile` reads back; Diagram
+  `getObjectAt`, `saveToStream` and `loadFromStream`; ComboBox
+  `getExtraWidth`; the find dialog's `OnHelp` (with a Help button);
+  ListColumns `setColumn`; Form `printToRasterImage`; the disassembler's
+  `syntaxhighlighting`.
+
 ## v2.2.14: more engines named in game profiles (2026-12-04)
 
 - Game profiles name the Unreal Engine version of more games: from the

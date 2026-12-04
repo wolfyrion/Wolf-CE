@@ -45,6 +45,9 @@ function unregisterGlobalDisassembleOverride(id) disassembleOverrides[id] = nil 
 local function newDisassembler()
   local d = {}
   d.LastDisassembleData = {}
+  -- CE: whether the text may carry its syntax highlighting codes; the
+  -- text here has none either way.
+  d.syntaxhighlighting = false
   d.disassemble = bind(d, function(address)
     if type(address) == "string" then address = getAddress(address) end
     local ldd = {address = address, bytes = {}, opcode = "??", parameters = "", description = "",

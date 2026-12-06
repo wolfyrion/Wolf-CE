@@ -12,6 +12,7 @@ extern "C" {
 #include "arch/target_arch.hpp"
 #include <csignal>
 #include "gui/mainwindow.hpp"
+#include "core/app_update.hpp"
 #include "gui/cheat_keys.hpp"
 #include "core/lua_code.hpp"
 #include "core/sound.hpp"
@@ -108,6 +109,7 @@ extern "C" {
 #include <QHeaderView>
 #include <QStyle>
 #include <QMessageBox>
+#include <QCheckBox>
 #include <QColorDialog>
 #include <QListWidget>
 #include <sys/prctl.h>
@@ -1171,8 +1173,28 @@ void MainWindow::buildAddressList() {
     });
     // Run the user's autorun/ Lua scripts (CE autorun/) once the window is fully up.
     QTimer::singleShot(0, this, [this]() { runAutorunScripts(); });
-    // The daily look for a newer Wolf CE, a while after start (Settings > Network switches it off).
-    QTimer::singleShot(15000, this, [this]() { if (updater_ && AppUpdater::automaticCheckDue()) updater_->check(false); });
+    // The look for a newer Wolf CE, a while after start and then every hour
+    // when Settings > Network asks for it (the setting is read each time).
+    QTimer::singleShot(15000, this, [this]() { if (updater_ && AppUpdater::automaticCheckDue(true)) updater_->check(false); });
+    auto* hourlyUpdateCheck = new QTimer(this);
+    hourlyUpdateCheck->setInterval(60 * 60 * 1000);
+    connect(hourlyUpdateCheck, &QTimer::timeout, this, [this]() { if (updater_ && AppUpdater::automaticCheckDue(false)) updater_->check(false); });
+    hourlyUpdateCheck->start();
+    // An older copy started although the system's package holds a newer Wolf
+    // CE (or another copy comes first in PATH): shown until the user says
+    // not to show that note again.
+    QTimer::singleShot(3000, this, [this]() {
+        if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
+        const QString note = QString::fromStdString(ce::shadowedPackageNote(ce::installFacts(), CECORE_VERSION));
+        if (note.isEmpty() || QSettings().value("update/shadowNoteHidden").toString() == note) return;
+        auto* box = new QMessageBox(QMessageBox::Information, tr("Another Wolf CE is installed"), note, QMessageBox::Ok, this);
+        box->setTextFormat(Qt::PlainText);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        auto* hide = new QCheckBox(tr("Do not show this again"));
+        box->setCheckBox(hide);
+        connect(box, &QMessageBox::finished, this, [hide, note]() { if (hide->isChecked()) QSettings().setValue("update/shadowNoteHidden", note); });
+        box->show();
+    });
     applyGamepadSettings();   // off unless Settings > Gamepad turned it on
     applyOverlaySettings();   // the in-game overlay, off unless Settings > Display turned it on
     // Table update checks at start: only when the user turned them on, and only

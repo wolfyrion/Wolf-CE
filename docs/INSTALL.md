@@ -56,13 +56,27 @@ The portable build includes X11 and native Wayland. On GNOME it uses
 XWayland so the window gets GNOME's own title bar; set `WOLF_CE_WAYLAND=1`
 to run it on Wayland directly. Other Wayland desktops use Wayland natively.
 
-**Arch Linux and CachyOS:** install the release's package with
-`sudo pacman -U wolf-ce-<version>-1-x86_64.pkg.tar.zst`, or build the
-checked-out commit:
+**Arch Linux, CachyOS, EndeavourOS, Manjaro:** from the AUR, with your
+AUR helper:
 
 ```bash
-cd packaging/arch && makepkg -si
+yay -S wolf-ce-bin    # the release's own package, as built and tested
+yay -S wolf-ce        # or built on your machine from the release's source
 ```
+
+and updates come with `yay -Syu`. Without an AUR helper, pacman takes the
+release's package straight from the release page:
+
+```bash
+sudo pacman -U https://github.com/wolfyrion/Wolf-CE/releases/download/v<version>/wolf-ce-<version>-1-x86_64.pkg.tar.zst
+```
+
+or build the checked-out commit with `cd packaging/arch && makepkg -si`.
+To read games you did not start from Wolf CE, give it the ptrace
+capability once (the "Grant access" button Wolf CE shows when it cannot
+read a game does this, or `sudo setcap cap_sys_ptrace+ep /usr/bin/wolfce
+cap_sys_ptrace+ep /usr/bin/wolfce-cli`). An update of any of these
+packages keeps it: a pacman hook gives it back to the programs that had it.
 
 **From source** you need a C++23 compiler (GCC 13 or newer) and Qt 6.4 or newer:
 
@@ -71,6 +85,17 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 cmake --install build --prefix ~/.local    # adds Wolf CE to your app menu
 ```
+
+A copy installed this way comes before a package's in PATH and in the app
+menu. To move to a package (the AUR's, the `.deb`) remove it first, in the
+folder it was built in; your settings and tables stay:
+
+```bash
+xargs rm -v < build/install_manifest.txt
+```
+
+Wolf CE tells you when an older copy started although a package holds a
+newer one.
 
 Wolf CE's regression suite passes alike on Linux 5.15 (Ubuntu 22.04),
 6.1 (Debian 12), 6.6 and 7.3 (checked on 3 December 2026), so an older
@@ -91,6 +116,8 @@ for the speedhack, which does not work in a musl program, and one
 pointer-scan check of the test suite (pointer scans of other musl
 programs, from the command line and from Lua, find their pointers). Games are glibc programs (or
 Windows programs under Wine), so this matters only for musl programs.
+A crash report made on musl has no list of the stack (musl has no
+`backtrace`); the rest of the report is the same.
 
 Optional: `libstdc++-static` on Fedora (the trainer runner and the Vulkan
 overlay then carry their own C++ runtime), and `gcc-multilib` on Debian and

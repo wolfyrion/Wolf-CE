@@ -1044,8 +1044,9 @@ void MainWindow::buildHelpMenu() {
     help->addAction(tr("Wolf CE Tutorial..."), this, [launchTutorial]() { launchTutorial("wolfce-tutorial"); });
     help->addAction(tr("Graphical Tutorial..."), this, [launchTutorial]() { launchTutorial("wolfce-gtutorial"); });
     help->addSeparator();
-    // A newer Wolf CE (gui/app_updater.hpp): asked for here, and once a day at start unless switched off.
+    // A newer Wolf CE (gui/app_updater.hpp): asked for here, and by itself as Settings > Network says.
     updater_ = new AppUpdater(this);
+    updater_->setGameAttached([this]() { return process_ != nullptr; });
     updateAction_ = help->addAction(tr("Check for Updates..."), this, [this]() { updater_->check(true); });
     connect(updater_, &AppUpdater::checked, this, [this](const QString& newer, const QString& status) {
         statusBar()->showMessage(status, 10000);

@@ -4270,7 +4270,9 @@ static int cmd_analyze(pid_t pid, int argc, char** argv) {
         mod = &mods.front();   // main executable is enumerated first
     }
 
-    ce::CodeAnalyzer an(ce::analyzerArchFor(proc, mod->base));
+    const auto machineArch = ce::disassemblerArchFor(proc, mod->base);
+    if (!machineArch) { fprintf(stderr, "cescan analyze: %s\n", machineArch.error().c_str()); return 1; }
+    ce::CodeAnalyzer an(*machineArch);
     if (!strcmp(what, "strings")) {
         for (const auto& r : an.findReferencedStrings(proc, *mod))
             printf("0x%lx  %s\n", (unsigned long)r.target, r.text.c_str());

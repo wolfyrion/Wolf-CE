@@ -1480,6 +1480,8 @@ void test_rpcs3_mirror_dedup() {
     pid_t child = fork();
     if (child == 0) {
         prctl(PR_SET_NAME, "rpcs3", 0, 0, 0);
+        // A reservation of 128 GiB (never touched), mapped first: not guest RAM.
+        mmap(nullptr, size_t(128) << 30, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         int fa = static_cast<int>(syscall(SYS_memfd_create, "", 0u));   // unnamed, like RPCS3
         int fb = static_cast<int>(syscall(SYS_memfd_create, "", 0u));   // distinct object
         if (fa < 0 || fb < 0 || ftruncate(fa, A) || ftruncate(fb, B)) _exit(1);
@@ -1494,16 +1496,18 @@ void test_rpcs3_mirror_dedup() {
         auto prof = ce::probeTarget(child);
         if (prof.emulator == "RPCS3") {
             int nA = 0, nB = 0;
-            for (const auto& g : prof.guestCandidates) { if (g.size == A) nA++; if (g.size == B) nB++; }
-            // memfd A's two mirror views collapse to exactly one; distinct memfd B survives.
-            if (nA == 1 && nB == 1) ok = true;
+            int huge = 0;
+            for (const auto& g : prof.guestCandidates) { if (g.size == A) nA++; if (g.size == B) nB++; if (g.size > (size_t(64) << 30)) huge++; }
+            // memfd A's two mirror views collapse to exactly one; distinct memfd B
+            // survives; the reservation is left out.
+            if (nA == 1 && nB == 1 && huge == 0) ok = true;
         }
         if (!ok) { int s = 0; if (waitpid(child, &s, WNOHANG) == child) { unsupported = true; break; } usleep(1000); }
     }
     if (unsupported)
         printf("  (skipped: memfd_create unsupported here)\n");
     else
-        printf("  unnamed-memfd mirror collapsed by inode, distinct memfd kept: %s\n",
+        printf("  unnamed-memfd mirror collapsed by inode, distinct memfd kept, a 128 GiB reservation left out: %s\n",
                ok ? "OK" : "FAILED");
     kill(child, SIGKILL);
     int st = 0; waitpid(child, &st, 0);
@@ -3560,6 +3564,47 @@ void test_game_build_check() {
 // and how it is put in place.
 void test_app_update() {
     printf("\n── Test: updating Wolf CE itself ──\n");
+    {
+        using S = ce::UpdateSchedule;
+        // The setting: its text, else the yes or no of 2.2.16 and older.
+        const bool parsed = ce::updateScheduleFrom("off", true) == S::Off && ce::updateScheduleFrom("hourly", false) == S::Hourly &&
+                            ce::updateScheduleFrom("start", false) == S::AtStart && ce::updateScheduleFrom("", true) == S::AtStart &&
+                            ce::updateScheduleFrom("", false) == S::Off && ce::updateScheduleFrom("weekly", true) == S::AtStart &&
+                            ce::updateScheduleFrom(ce::updateScheduleName(S::Hourly), false) == S::Hourly;
+        const bool due = !ce::updateCheckDue(S::Off, true, -1) && ce::updateCheckDue(S::AtStart, true, -1) &&
+                         ce::updateCheckDue(S::AtStart, true, 3600) && !ce::updateCheckDue(S::AtStart, true, 60) &&
+                         !ce::updateCheckDue(S::AtStart, false, 7200) && ce::updateCheckDue(S::Hourly, false, 3590) &&
+                         !ce::updateCheckDue(S::Hourly, false, 1800) && ce::updateCheckDue(S::Hourly, true, 900);
+        printf("  the check's schedule: off, at each start, or also every hour: %s\n", parsed && due ? "OK" : "FAILED");
+        g_test_failures += parsed && due ? 0 : 1;
+
+        const bool versions = ce::versionOfPackageEntry("wolf-ce-bin-2.2.16-1", "wolf-ce-bin") == "2.2.16" &&
+                              ce::versionOfPackageEntry("wolf-ce-2.2.17-3", "wolf-ce") == "2.2.17" &&
+                              ce::versionOfPackageEntry("wolf-ce-bin-2.2.16-1", "wolf-ce").empty() &&
+                              ce::versionOfPackageEntry("wolf-ce-1:2.3.0-1", "wolf-ce") == "2.3.0" &&
+                              ce::versionOfPackageEntry("wolf-ce-", "wolf-ce").empty() &&
+                              ce::dpkgVersionOf("Package: wolfcex\nVersion: 9.9.9-1\n\nPackage: wolfce\nStatus: install ok installed\nVersion: 2.2.16\n\n", "wolfce") == "2.2.16" &&
+                              ce::dpkgVersionOf("Package: other\nVersion: 1.0\n", "wolfce").empty();
+        ce::InstallFacts local;
+        local.program = "/home/u/.local/bin/wolfce";
+        local.aurOwns = true;
+        local.packageVersion = "2.2.16";
+        ce::InstallFacts samePackage = local;
+        samePackage.packageVersion = "2.2.14";
+        ce::InstallFacts package;
+        package.program = "/usr/bin/wolfce";
+        package.aurOwns = true;
+        package.packageVersion = "2.2.17";
+        ce::InstallFacts packageShadowed = package;
+        packageShadowed.firstInPath = "/home/u/.local/bin/wolfce";
+        const std::string olderNote = ce::shadowedPackageNote(local, "2.2.14");
+        const std::string shadowNote = ce::shadowedPackageNote(packageShadowed, "2.2.17");
+        const bool notes = olderNote.find("Wolf CE 2.2.16 is installed") != std::string::npos && olderNote.find("install_manifest") != std::string::npos &&
+                           ce::shadowedPackageNote(samePackage, "2.2.14").empty() && ce::shadowedPackageNote(package, "2.2.17").empty() &&
+                           shadowNote.find("/home/u/.local/bin/wolfce") != std::string::npos && ce::shadowedPackageNote(ce::InstallFacts{}, "2.2.17").empty();
+        printf("  an older copy that hides the installed package is named: %s\n", versions && notes ? "OK" : "FAILED");
+        g_test_failures += versions && notes ? 0 : 1;
+    }
     auto asset = [](const std::string& name, uint64_t size) {
         return "{\"name\":\"" + name + "\",\"size\":" + std::to_string(size) + ",\"url\":\"https://api.github.com/repos/wolfyrion/Wolf-CE/releases/assets/1\","
                "\"browser_download_url\":\"https://github.com/wolfyrion/Wolf-CE/releases/download/v2.2.0/" + name + "\"}";
@@ -7592,6 +7637,23 @@ void test_update_proof() {
                  ce::parseModuleBase("prog+10") && ce::parseModuleBase("prog+10")->module == "prog" &&
                  ce::makeUpdateProof(*v1, ce::CheatTable{}).anchors.empty();
     printf("  module bases parsed; symbols and numbers left alone: %s\n", parse ? "OK" : "FAILED");
+    {
+        // A machine Wolf CE has no disassembler for: every base is skipped
+        // with a reason, nothing is thrown (found by fuzz_update_proof).
+        struct NoMachine final : FakeProcessHandle {
+            using FakeProcessHandle::FakeProcessHandle;
+            TargetDescription targetDescription() override { return ProcessHandle::targetDescription(); }
+        };
+        NoMachine unknown(std::vector<FakeProcessHandle::Segment>{}, std::vector<ModuleInfo>{{image, 0x3000, "game.exe", "game.exe", true}});
+        bool skipped = false;
+        try {
+            const auto none = ce::makeUpdateProof(unknown, table);
+            skipped = none.anchors.empty() && !none.skipped.empty() &&
+                      none.skipped.front().find("only x86") != std::string::npos;
+        } catch (const std::exception&) {}
+        printf("  a machine with no disassembler: the bases are skipped, nothing thrown: %s\n", skipped ? "OK" : "FAILED");
+        g_test_failures += skipped ? 0 : 1;
+    }
 
     // Self-repairing tables (core/base_signatures): the plain table remembers
     // the signature, keeps it through a save and a load, and Repair a Copy...
@@ -9302,7 +9364,8 @@ void test_crash_report() {
                          report->text.find("system: ") != std::string::npos &&
                          report->text.find("table: ~/tables/x.CT") != std::string::npos &&
                          report->text.find("fault address: 0x0000000000000000") != std::string::npos &&
-                         report->text.find(" frames)") != std::string::npos;
+                         (report->text.find(" frames)") != std::string::npos ||   // musl has no backtrace
+                          report->text.find("(not available: this C library has no backtrace)") != std::string::npos);
     if (report) ce::markCrashReportSeen(report->path);
     const bool once = !ce::pendingCrashReport(dir, "/fake/home");
     std::filesystem::remove_all(dir);

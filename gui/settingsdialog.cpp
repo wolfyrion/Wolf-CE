@@ -1,5 +1,7 @@
 #include <QInputDialog>
+#include <algorithm>
 #include "gui/app_updater.hpp"
+#include "core/app_update.hpp"
 #include "gui/app_paths.hpp"
 /// Settings dialog. All values persist via QSettings; runtime consumers read them
 /// lazily, and an absent key falls back to the same defaults seen here.
@@ -459,12 +461,18 @@ QWidget* SettingsDialog::buildNetworkPage() {
     ceserverPortSpin_->setValue(s.value(NET_CESERVER_PORT_KEY, 52736).toInt());
     form->addRow(tr("Server port:"), ceserverPortSpin_);
     // A newer Wolf CE (gui/app_updater.hpp).
-    updateCheckBox_ = new QCheckBox(tr("Look for a newer Wolf CE once a day when it starts"));
-    updateCheckBox_->setChecked(s.value("update/checkAtStart", true).toBool());
-    form->addRow(tr("Updates:"), updateCheckBox_);
+    updateScheduleCombo_ = new QComboBox;
+    updateScheduleCombo_->addItem(tr("Only when I ask"), "off");
+    updateScheduleCombo_->addItem(tr("When Wolf CE starts"), "start");
+    updateScheduleCombo_->addItem(tr("When Wolf CE starts, then every hour"), "hourly");
+    updateScheduleCombo_->setCurrentIndex(std::max(0, updateScheduleCombo_->findData(QString::fromStdString(ce::updateScheduleName(
+        ce::updateScheduleFrom(s.value("update/schedule").toString().toStdString(), s.value("update/checkAtStart", true).toBool()))))));
+    auto* updatesLabel = new QLabel(tr("Look for updates:"));
+    updatesLabel->setBuddy(updateScheduleCombo_);
+    form->addRow(updatesLabel, updateScheduleCombo_);
     form->addRow("", hint(tr("One request to GitHub for the latest release; nothing about you or your games is sent. "
-                             "A newer version is shown with its notes and installed only when you choose Install. "
-                             "Help > Check for Updates... looks at any time.")));
+                             "A newer version is shown with its notes and installed only when you choose Install, "
+                             "never while Wolf CE is attached to a game. Help > Check for Updates... looks at any time.")));
     auto* tokenRow = new QHBoxLayout;
     auto* tokenState = new QLabel(AppUpdater::hasToken() ? tr("A token is saved in the keyring.") : tr("No token (not needed for a public repository)."));
     auto* setToken = new QPushButton(tr("Set Token..."));
@@ -627,7 +635,8 @@ void SettingsDialog::showAgentProvider(int index) {
 
 void SettingsDialog::onApply() {
     QSettings s;
-    s.setValue("update/checkAtStart", updateCheckBox_->isChecked());
+    s.setValue("update/schedule", updateScheduleCombo_->currentData().toString());
+    s.setValue("update/checkAtStart", updateScheduleCombo_->currentData().toString() != QLatin1String("off"));   // read by 2.2.16 and older
     s.setValue(SCAN_DEFAULT_VT_KEY,   defaultValueTypeCombo_->currentIndex());
     s.setValue(SCAN_ALIGN_KEY,        alignSpin_->value());
     s.setValue(SCAN_FAST_KEY,         fastScanCheck_->isChecked());

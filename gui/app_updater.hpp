@@ -4,7 +4,8 @@
 ///
 /// The check is one https request to GitHub's API for the latest release.
 /// It runs when the user asks (Help > Check for Updates...) and, unless
-/// switched off in Settings > Network, once a day when Wolf CE starts. It
+/// switched off in Settings > Network, after each start (and every hour
+/// when chosen there). It
 /// sends nothing about the user or their games. A newer version is shown
 /// with its notes; the user chooses Install, Later or Skip This Version.
 /// The file is downloaded from GitHub only, used only when its SHA-256
@@ -66,10 +67,14 @@ public:
     /// One request through the real network code (its redirects and limits), for the live check.
     void fetchForTest(const Request& request, Done done) { fetchReal(request, {}, std::move(done), 0); }
 
-    /// Whether the daily check at start is due: the setting is on (the
-    /// default), the last check was more than a day ago, and Wolf CE is not
-    /// run by a test (the offscreen platform) or with WOLFCE_NO_UPDATE_CHECK.
-    static bool automaticCheckDue();
+    /// When the user wants Wolf CE to look by itself (Settings > Network).
+    static ce::UpdateSchedule schedule();
+    /// Whether a check by itself is due (ce::updateCheckDue): `atStart` for
+    /// the one a while after start, else the hourly timer. Never in a test
+    /// (the offscreen platform) or with WOLFCE_NO_UPDATE_CHECK.
+    static bool automaticCheckDue(bool atStart = true);
+    /// Whether Wolf CE is attached to a game now: Install then refuses.
+    void setGameAttached(std::function<bool()> attached) { gameAttached_ = std::move(attached); }
     /// Ask GitHub for the latest release. `manual`: the user asked, so the
     /// answer is always shown (also "you have the latest" and errors);
     /// otherwise only a newer version that was not skipped is announced.
@@ -113,6 +118,7 @@ private:
     bool pkexecSet_ = false, busy_ = false;
     ce::ReleaseInfo release_;
     std::function<void(const QString&)> restart_;
+    std::function<bool()> gameAttached_;
     QPointer<QDialog> dialog_;
     QPointer<QLabel> dialogStatus_;
     QPointer<QProgressBar> dialogProgress_;

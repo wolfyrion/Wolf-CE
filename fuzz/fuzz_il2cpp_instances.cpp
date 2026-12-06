@@ -1,8 +1,10 @@
 // Live IL2CPP objects from game memory (analysis/il2cpp_instances): the input
 // is mapped at 0x10000 as one readable, writable region of the heap, and the
 // objects of "Game.Player" are searched in it; also the class of the object at
-// the offset in the input's first two bytes.
+// the offset in the input's first two bytes, and that object's fields and text
+// as the object viewer reads them (analysis/il2cpp_object).
 #include "analysis/il2cpp_instances.hpp"
+#include "analysis/il2cpp_object.hpp"
 #include "fuzz/fuzz_util.hpp"
 
 #include <algorithm>
@@ -59,6 +61,28 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     // Subclasses: parent fields of class records, then their objects.
     (void)ce::findIl2CppInstancesWithSubclasses(process, "Game.Player", {"Game.Hero", "Other.Enemy"}, 16, minSize, references);
     (void)ce::readIl2CppClass(process, kBase + (static_cast<size_t>(data[0]) << 3) % size);
-    (void)ce::readIl2CppObjectClass(process, kBase + (static_cast<size_t>(data[0]) | static_cast<size_t>(data[1]) << 8));
+    const uintptr_t at = kBase + (static_cast<size_t>(data[0]) | static_cast<size_t>(data[1]) << 8);
+    (void)ce::readIl2CppObjectClass(process, at);
+    // An object's fields read now, with no class found in the game's files
+    // and with one whose fields lie anywhere, and a string's text.
+    ce::Il2CppBinaryLayout layout;
+    layout.ok = true;
+    if (auto view = ce::viewIl2CppObject(process, layout, at, 40); view && view->inLayout) __builtin_trap();
+    if (auto cls = ce::readIl2CppObjectClass(process, at)) {
+        ce::Il2CppClassLayout klass;
+        klass.namespaceName = cls->namespaceName;
+        klass.name = cls->name;
+        for (int i = 0; i < 6; ++i) {
+            ce::Il2CppResolvedField field;
+            field.name = "f" + std::to_string(i);
+            field.offset = static_cast<int32_t>(data[(2 + i) % size]) * 4 - 0x40;   // negative ones too
+            field.typeEnum = data[(8 + i) % size] % 0x20;
+            field.typeName = "System.Object";
+            klass.fields.push_back(field);
+        }
+        layout.classes = {klass};
+        (void)ce::viewIl2CppObject(process, layout, at, 40);
+    }
+    if (auto str = ce::readIl2CppString(process, at, 16); str && str->size() > 16 * 4 + 3) __builtin_trap();
     return 0;
 }

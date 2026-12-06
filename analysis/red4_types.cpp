@@ -304,9 +304,18 @@ Red4Objects findRed4Objects(ProcessHandle& process, uintptr_t classAddress,
     // with the same word as the class record itself is a record, not an object.
     uint64_t recordStart = 0;
     (void)readBytes(process, classAddress, &recordStart, 8);
+    // A thread's stack is not an object: a frame that keeps the class's
+    // address next to a return address into the program looks like one.
+    std::vector<std::pair<uintptr_t, uintptr_t>> stacks;
+    for (const auto& region : process.queryRegions())
+        if (region.path.rfind("[stack", 0) == 0) stacks.emplace_back(region.base, region.base + region.size);
+    auto onStack = [&](uintptr_t at) {
+        for (const auto& [start, end] : stacks) if (at >= start && at < end) return true;
+        return false;
+    };
     std::vector<Red4Object> others;
     for (const uintptr_t place : places) {
-        if (place < found.classSlot || (place & 7) || inProgram(place)) continue;
+        if (place < found.classSlot || (place & 7) || inProgram(place) || onStack(place)) continue;
         const uintptr_t start = place - found.classSlot;
         uint64_t words[8] = {};   // +0x00 .. +0x38
         if (!readBytes(process, start, words, sizeof(words))) continue;

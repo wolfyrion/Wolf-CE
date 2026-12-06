@@ -118,11 +118,21 @@ int main(int argc, char** argv) {
                     restart != nullptr, qPrintable(texts));
     check("it is offered with its notes, how this copy was installed and what the install does, with no Restart button yet", offered);
 
-    // A download that is not the release's file is not used: the old AppImage stays.
-    served = "something else of the same length" + QByteArray(package.size() - 33, 'y');
+    // Attached to a game: Install refuses before anything is downloaded.
     bool ok = true;
     QString message;
     QObject::connect(updater, &AppUpdater::installed, [&](bool good, const QString& text) { ok = good; message = text; });
+    const int asksBefore = asked.size();
+    bool attached = true;
+    updater->setGameAttached([&attached]() { return attached; });
+    if (install) install->click();
+    check("attached to a game, Install refuses and downloads nothing",
+          !ok && message.contains("attached to a game") && asked.size() == asksBefore && install && install->isEnabled() && !updater->busy());
+    attached = false;
+
+    // A download that is not the release's file is not used: the old AppImage stays.
+    served = "something else of the same length" + QByteArray(package.size() - 33, 'y');
+    ok = true;
     if (install) install->click();
     QFile same(appImage);
     same.open(QIODevice::ReadOnly);
@@ -414,8 +424,8 @@ int main(int argc, char** argv) {
         served = keptServed;
     }
 
-    // The daily check does not run under a test, and not when switched off.
-    check("no automatic check in a test run", !AppUpdater::automaticCheckDue());
+    // The check by itself does not run under a test, at start or on the hourly timer.
+    check("no automatic check in a test run", !AppUpdater::automaticCheckDue(true) && !AppUpdater::automaticCheckDue(false));
 
     // WOLFCE_UPDATE_LIVE=1: the real network code against GitHub, on a public project's release
     // (not run in CI): the API's answer is read, and a small file is fetched through GitHub's

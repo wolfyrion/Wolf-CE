@@ -67,6 +67,23 @@ bool updateUrlAllowed(std::string_view url);
 /// there without it.
 bool updateTokenAllowed(std::string_view url);
 
+/// When Wolf CE looks for a newer version by itself (Settings > Network).
+enum class UpdateSchedule {
+    Off,       // only when the user asks (Help > Check for Updates...)
+    AtStart,   // a while after each start (the default)
+    Hourly,    // after each start and then every hour while it runs
+};
+/// The setting's text ("off", "start", "hourly"). Empty or unknown text
+/// takes the setting of versions up to 2.2.16, a yes or no to "look at
+/// start" (`oldAtStart`).
+UpdateSchedule updateScheduleFrom(std::string_view text, bool oldAtStart);
+std::string updateScheduleName(UpdateSchedule schedule);
+/// Whether a check is due now. `atStart`: the check a while after start,
+/// else the hourly timer. `secondsSinceLast`: since the last check, or
+/// negative when there was none. A start soon after a check (ten minutes)
+/// asks nothing, so a crash and restart loop does not ask GitHub each time.
+bool updateCheckDue(UpdateSchedule schedule, bool atStart, long long secondsSinceLast);
+
 /// How this copy of Wolf CE was installed, which decides what an update is.
 enum class InstallKind {
     AppImage,      // one file the user can replace
@@ -82,10 +99,23 @@ struct InstallFacts {
     bool pacmanOwns = false;     // a /var/lib/pacman/local/wolf-ce-* folder exists
     bool aurOwns = false;        // a /var/lib/pacman/local/wolf-ce-bin-* folder exists: the AUR package
     bool portableReadme = false; // README.txt of the portable build two folders above the program
+    std::string firstInPath;     // the first wolfce in PATH, resolved, when it is another file than `program`
+    std::string packageVersion;  // the version of the wolf-ce, wolf-ce-bin or wolfce package installed, or empty
 };
 InstallKind installKindOf(const InstallFacts& facts);
 /// The facts of this process, read from the system.
 InstallFacts installFacts();
+/// The version in a pacman database folder's name: "wolf-ce-bin-2.2.16-1"
+/// gives "2.2.16" (the package release after the last '-' is left out).
+std::string versionOfPackageEntry(std::string_view entry, std::string_view package);
+/// The version of `package` in the text of dpkg's status file, or empty.
+std::string dpkgVersionOf(std::string_view status, std::string_view package);
+/// When an older copy started although the system's package holds a newer
+/// Wolf CE (an earlier `cmake --install` into ~/.local comes first in PATH
+/// and its menu entry hides the package's), or when this copy is the
+/// package's and another one comes first in PATH: what to tell the user.
+/// Empty when there is nothing to say.
+std::string shadowedPackageNote(const InstallFacts& facts, std::string_view running);
 /// "the AppImage", "the portable folder", "the .deb package", ...
 std::string installKindText(InstallKind kind);
 

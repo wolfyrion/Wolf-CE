@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
-# The AUR package of a release, made ready in a new folder: PKGBUILD with the
-# release's checksum, .SRCINFO and the install file. Nothing is pushed and
-# no account is used; the last lines say how the owner publishes it.
+# The AUR packages of a release, made ready in a new folder:
+#   DEST/wolf-ce-bin  the release's own Arch package, as built and tested there
+#   DEST/wolf-ce      built from the release's tag by the user's makepkg
+# each with its PKGBUILD (the release's checksums filled in), .SRCINFO, the
+# install note and the pacman hooks that keep the ptrace capability across
+# updates. Nothing is pushed and no account is used, unless --push is given:
+# then the owner's AUR account (their SSH key) gets both. Only the owner runs
+# --push.
 #
-#   tools/aur-prepare.sh vX.Y.Z DEST     (the release's files are read from dist/)
+#   tools/aur-prepare.sh vX.Y.Z DEST [--push]   (the release's files are read from dist/)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tag="${1:?usage: tools/aur-prepare.sh vX.Y.Z DEST}"
-dest="${2:?usage: tools/aur-prepare.sh vX.Y.Z DEST}"
+usage="usage: tools/aur-prepare.sh vX.Y.Z DEST [--push]"
+tag="${1:?$usage}"
+dest="${2:?$usage}"
+push="${3:-}"
+[ -z "$push" ] || [ "$push" = --push ] || { echo "$usage" >&2; exit 1; }
 version="${tag#v}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "aur-prepare: $tag is not a version tag" >&2; exit 1; }
 [ -e "$dest" ] && { echo "aur-prepare: $dest exists already" >&2; exit 1; }
@@ -16,25 +24,39 @@ package="dist/wolf-ce-$version-1-x86_64.pkg.tar.zst"
 sum=$(cut -c1-64 "$package.sha256")
 [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || { echo "aur-prepare: $package.sha256 holds no checksum" >&2; exit 1; }
 [ "$(sha256sum "$package" | cut -c1-64)" = "$sum" ] || { echo "aur-prepare: $package is not the file its checksum names" >&2; exit 1; }
-grep -q "^pkgver=$version\$" packaging/aur/PKGBUILD || { echo "aur-prepare: packaging/aur/PKGBUILD is not at $version" >&2; exit 1; }
-mkdir -p "$dest"
-# The header's "how to publish" lines are for this repository; the AUR copy starts at pkgname.
-{ echo "# Maintainer: wolfyrion <https://github.com/wolfyrion>"; sed -n '/^pkgname=/,$p' packaging/aur/PKGBUILD; } |
-    sed "s/^sha256sums=.*/sha256sums=('$sum')/" > "$dest/PKGBUILD"
-install=$(sed -n 's/^install=//p' packaging/aur/PKGBUILD)
-if [ -n "$install" ]; then
-    for from in "packaging/aur/$install" "packaging/arch/$install"; do
-        [ -f "$from" ] && { cp "$from" "$dest/$install"; break; }
-    done
-    [ -f "$dest/$install" ] || { echo "aur-prepare: $install is not in packaging/aur or packaging/arch" >&2; exit 1; }
+extras=(wolf-ce.install wolf-ce-ptrace wolf-ce-ptrace-save.hook wolf-ce-ptrace-restore.hook)
+sumOf() { sha256sum "packaging/arch/$1" | cut -c1-64; }
+hooks="'$(sumOf wolf-ce-ptrace)' '$(sumOf wolf-ce-ptrace-save.hook)' '$(sumOf wolf-ce-ptrace-restore.hook)'"
+for name in wolf-ce-bin wolf-ce; do
+    recipe="packaging/aur/$name/PKGBUILD"
+    grep -q "^pkgver=$version\$" "$recipe" || { echo "aur-prepare: $recipe is not at $version" >&2; exit 1; }
+    mkdir -p "$dest/$name"
+    first=$([ "$name" = wolf-ce-bin ] && echo "'$sum'" || echo "'SKIP'")   # a git tag is checked by git
+    # sha256sums spans two lines in the recipe: the package's (or the git
+    # source's), then the three files beside the PKGBUILD.
+    awk -v first="$first" -v hooks="$hooks" '
+        /^sha256sums=\(/ { print "sha256sums=(" first; getline; print "            " hooks ")"; next }
+        { print }' "$recipe" > "$dest/$name/PKGBUILD"
+    for f in "${extras[@]}"; do cp -p "packaging/arch/$f" "$dest/$name/"; done
+    if command -v makepkg >/dev/null; then
+        (cd "$dest/$name" && makepkg --printsrcinfo > .SRCINFO)
+    else
+        echo "aur-prepare: makepkg is not here; run 'makepkg --printsrcinfo > .SRCINFO' in $dest/$name on Arch" >&2
+    fi
+done
+echo "aur-prepare: wolf-ce-bin and wolf-ce $version are in $dest:"
+(cd "$dest" && find . -type f | sort | sed 's/^\.\//  /')
+if [ "$push" != --push ]; then
+    echo "To publish them (the owner's step, with the owner's AUR account and SSH key):"
+    echo "  tools/aur-prepare.sh $tag NEW-FOLDER --push"
+    exit 0
 fi
-if command -v makepkg >/dev/null; then
-    (cd "$dest" && makepkg --printsrcinfo > .SRCINFO)
-else
-    echo "aur-prepare: makepkg is not here; run 'makepkg --printsrcinfo > .SRCINFO' in $dest on Arch" >&2
-fi
-echo "aur-prepare: wolf-ce-bin $version is in $dest:"
-ls -A "$dest" | sed 's/^/  /'
-echo "To publish it (the owner's step, with the owner's AUR account and SSH key):"
-echo "  git clone ssh://aur@aur.archlinux.org/wolf-ce-bin.git && cp -a $dest/. wolf-ce-bin/ && cd wolf-ce-bin"
-echo "  git add PKGBUILD .SRCINFO ${install:-} && git commit -m 'wolf-ce-bin $version' && git push"
+for name in wolf-ce-bin wolf-ce; do
+    work="$dest/aur-$name"
+    git clone -q "ssh://aur@aur.archlinux.org/$name.git" "$work"
+    cp -p "$dest/$name/PKGBUILD" "$dest/$name/.SRCINFO" "$work/"
+    for f in "${extras[@]}"; do cp -p "$dest/$name/$f" "$work/"; done
+    (cd "$work" && git add PKGBUILD .SRCINFO "${extras[@]}" &&
+        git -c user.email=7496388+wolfyrion@users.noreply.github.com commit -q -m "$name $version" && git push -q origin HEAD:master)
+    echo "aur-prepare: $name $version pushed (https://aur.archlinux.org/packages/$name)"
+done

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <system_error>
 
 #include <sys/stat.h>
@@ -144,6 +145,30 @@ bool updateTokenAllowed(std::string_view url) {
     return parts.plain && parts.scheme == "https" && parts.host == "api.github.com";
 }
 
+UpdateSchedule updateScheduleFrom(std::string_view text, bool oldAtStart) {
+    if (text == "off") return UpdateSchedule::Off;
+    if (text == "start") return UpdateSchedule::AtStart;
+    if (text == "hourly") return UpdateSchedule::Hourly;
+    return oldAtStart ? UpdateSchedule::AtStart : UpdateSchedule::Off;
+}
+
+std::string updateScheduleName(UpdateSchedule schedule) {
+    switch (schedule) {
+        case UpdateSchedule::Off: return "off";
+        case UpdateSchedule::AtStart: return "start";
+        case UpdateSchedule::Hourly: return "hourly";
+    }
+    return "start";
+}
+
+bool updateCheckDue(UpdateSchedule schedule, bool atStart, long long secondsSinceLast) {
+    if (schedule == UpdateSchedule::Off) return false;
+    if (!atStart && schedule != UpdateSchedule::Hourly) return false;
+    if (secondsSinceLast < 0) return true;
+    // The timer fires every hour; a minute's slack keeps a tick from missing its hour.
+    return secondsSinceLast >= (atStart ? 10 * 60 : 59 * 60);
+}
+
 InstallKind installKindOf(const InstallFacts& facts) {
     if (!facts.appImage.empty()) return InstallKind::AppImage;
     if (facts.portableReadme) return InstallKind::Portable;
@@ -153,6 +178,63 @@ InstallKind installKindOf(const InstallFacts& facts) {
         if (facts.pacmanOwns) return InstallKind::ArchPackage;
     }
     return InstallKind::Local;
+}
+
+std::string versionOfPackageEntry(std::string_view entry, std::string_view package) {
+    if (entry.size() <= package.size() + 1 || entry.substr(0, package.size()) != package || entry[package.size()] != '-') return {};
+    std::string_view rest = entry.substr(package.size() + 1);
+    const size_t release = rest.rfind('-');
+    if (release == std::string_view::npos || release == 0) return {};
+    rest = rest.substr(0, release);
+    // An epoch ("1:2.2.16") is not part of the version Wolf CE knows.
+    if (const size_t colon = rest.find(':'); colon != std::string_view::npos) rest = rest.substr(colon + 1);
+    if (rest.empty() || !std::isdigit(static_cast<unsigned char>(rest[0]))) return {};
+    return std::string(rest);
+}
+
+std::string dpkgVersionOf(std::string_view status, std::string_view package) {
+    bool inPackage = false;
+    size_t at = 0;
+    while (at < status.size()) {
+        size_t end = status.find('\n', at);
+        if (end == std::string_view::npos) end = status.size();
+        const std::string_view line = status.substr(at, end - at);
+        at = end + 1;
+        if (line.empty()) { inPackage = false; continue; }
+        if (line.rfind("Package: ", 0) == 0) inPackage = line.substr(9) == package;
+        else if (inPackage && line.rfind("Version: ", 0) == 0) {
+            std::string_view version = line.substr(9);
+            if (const size_t colon = version.find(':'); colon != std::string_view::npos) version = version.substr(colon + 1);
+            if (const size_t debian = version.rfind('-'); debian != std::string_view::npos) version = version.substr(0, debian);
+            return std::string(version);
+        }
+    }
+    return {};
+}
+
+std::string shadowedPackageNote(const InstallFacts& facts, std::string_view running) {
+    const bool packaged = facts.program.rfind("/usr/", 0) == 0 && facts.program.rfind("/usr/local/", 0) != 0;
+    // This copy is the package's, and another one comes first in PATH: the
+    // command `wolfce` (and the menu entry installed with it) start that one.
+    if (packaged && !facts.firstInPath.empty() && facts.firstInPath.rfind("/usr/", 0) != 0)
+        return "Another Wolf CE (" + facts.firstInPath + ") comes before this one in PATH, so the command wolfce, and the menu entry "
+               "installed with it, start that copy instead of this " + std::string(running) +
+               ". Remove it to use this one: for a copy installed from source, run `xargs rm -v < build/install_manifest.txt` "
+               "in the folder it was built in (docs/INSTALL.md).";
+    if (facts.packageVersion.empty() || !(facts.pacmanOwns || facts.aurOwns || facts.dpkgOwns)) return {};
+    const InstallKind kind = installKindOf(facts);
+    if (kind == InstallKind::Deb || kind == InstallKind::ArchPackage) return {};
+    // The AUR package's program is under /usr too, and is then this copy.
+    if (packaged) return {};
+    if (compareVersions(facts.packageVersion, running) <= 0) return {};
+    std::string note = "Wolf CE " + facts.packageVersion + " is installed by the system's package manager (/usr/bin/wolfce), but this older copy (" +
+                       std::string(running) + ", " + facts.program + ") started instead.";
+    if (kind == InstallKind::Local)
+        note += " It was installed from source and comes first in PATH and in the menu. Remove it to use the package: "
+                "run `xargs rm -v < build/install_manifest.txt` in the folder it was built in (docs/INSTALL.md).";
+    else
+        note += " Remove this copy to use the package.";
+    return note;
 }
 
 InstallFacts installFacts() {
@@ -166,10 +248,39 @@ InstallFacts installFacts() {
         for (const auto& entry : fs::directory_iterator("/var/lib/pacman/local", ec)) {
             const std::string name = entry.path().filename().string();
             // "wolf-ce-2.2.0-1": the package's name, then its version.
-            if (name.rfind("wolf-ce-", 0) == 0 && name.size() > 8 && std::isdigit(static_cast<unsigned char>(name[8]))) { facts.pacmanOwns = true; break; }
+            if (name.rfind("wolf-ce-", 0) == 0 && name.size() > 8 && std::isdigit(static_cast<unsigned char>(name[8]))) {
+                facts.pacmanOwns = true;
+                facts.packageVersion = versionOfPackageEntry(name, "wolf-ce");
+                break;
+            }
             // "wolf-ce-bin-2.2.2-1": the AUR package, which the AUR updates, not Wolf CE.
-            if (name.rfind("wolf-ce-bin-", 0) == 0 && name.size() > 12 && std::isdigit(static_cast<unsigned char>(name[12]))) facts.aurOwns = true;
+            if (name.rfind("wolf-ce-bin-", 0) == 0 && name.size() > 12 && std::isdigit(static_cast<unsigned char>(name[12]))) {
+                facts.aurOwns = true;
+                facts.packageVersion = versionOfPackageEntry(name, "wolf-ce-bin");
+            }
         }
+    // The first wolfce in PATH, when it is another file than this program.
+    if (const char* path = std::getenv("PATH")) {
+        std::string_view rest = path;
+        while (!rest.empty()) {
+            const size_t colon = rest.find(':');
+            const std::string_view folder = rest.substr(0, colon);
+            rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
+            if (folder.empty() || folder[0] != '/') continue;
+            const fs::path candidate = fs::path(folder) / "wolfce";
+            if (!fs::is_regular_file(candidate, ec) || access(candidate.c_str(), X_OK) != 0) continue;
+            const fs::path real = fs::canonical(candidate, ec);
+            if (!ec && real != fs::path(facts.program)) facts.firstInPath = real.string();
+            break;
+        }
+    }
+    if (facts.dpkgOwns) {
+        std::ifstream status("/var/lib/dpkg/status");
+        std::string text;
+        // The status file lists every package; a few MiB at most.
+        if (status) text.assign(std::istreambuf_iterator<char>(status), {});
+        facts.packageVersion = dpkgVersionOf(text, "wolfce");
+    }
     // The portable folder: <folder>/usr/bin/wolfce with the build's README.txt at its top.
     const fs::path top = fs::path(facts.program).parent_path().parent_path().parent_path();
     if (!top.empty()) {

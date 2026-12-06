@@ -102,6 +102,18 @@ PointerTableRepair repairPointerRecords(ProcessHandle& process, const CheatTable
     }
     if (broken.empty()) return result;
 
+    // The pointer map needs the game's pointer width and byte order; a
+    // machine Wolf CE does not know leaves the records as they are.
+    const size_t width = process.pointerWidth();
+    if ((width != 4 && width != 8) || process.byteOrder() == ByteOrder::Unknown) {
+        for (const auto& each : broken) {
+            const CheatEntry& entry = table.entries[each.index];
+            const std::string where = entry.description.empty() ? "record " + std::to_string(entry.id) : entry.description;
+            result.notRepaired.push_back(where + ": the game's pointer size and byte order are not known, so its pointers cannot be searched");
+        }
+        return result;
+    }
+
     // One map of the game's pointers for every record.
     PointerScanConfig config;
     const PointerMap map = buildPointerMap(process, config);

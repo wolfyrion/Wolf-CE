@@ -174,6 +174,10 @@ std::vector<TargetProfile::GuestRegion> findGuestRam(pid_t pid) {
         // PCSX2's 2 MB IOP), so only skip tiny sub-MB caches; a generic anonymous mapping
         // must be large to plausibly be guest RAM.
         if (size < (emuShm ? (1u << 20) : (8u << 20))) continue;
+        // An anonymous mapping of tens of GiB is a reservation (a sanitizer's
+        // shadow, a runtime's heap arena), not a console's RAM: reading it
+        // would take hours.
+        if (!emuShm && inode == 0 && size > (size_t(64) << 30)) continue;
         // Dolphin's guest addresses are console-native (MEM1 at 0x80000000 shm offset 0,
         // MEM2 at 0x90000000). Other emulators' RAM is already 0-based, so no rebase.
         const uintptr_t guestBase = dolphin ? (offset == 0 ? 0x80000000u : 0x90000000u) : 0;

@@ -234,7 +234,9 @@ int l_createRipRelativeScanner(lua_State* L) {
         }
     }
     const bool jumpsAndCalls = lua_toboolean(L, flagIndex);
-    const Arch arch = analyzerArchFor(*proc, range.base);
+    const auto machineArch = disassemblerArchFor(*proc, range.base);
+    if (!machineArch) return luaL_error(L, "createRipRelativeScanner: %s", machineArch.error().c_str());
+    const Arch arch = *machineArch;
     CodeAnalyzer analyzer(arch);
     Disassembler disassembler(arch);
     std::vector<uintptr_t> fields;
@@ -829,7 +831,9 @@ std::optional<FunctionGuess> fromPdata(ProcessHandle& proc, uintptr_t address) {
 }
 
 std::optional<FunctionGuess> fromCode(ProcessHandle& proc, uintptr_t address) {
-    const Arch arch = analyzerArchFor(proc, address);
+    const auto machineArch = disassemblerArchFor(proc, address);
+    if (!machineArch) return std::nullopt;   // a machine with no disassembler
+    const Arch arch = *machineArch;
     if (arch != Arch::X86_64 && arch != Arch::X86_32) return std::nullopt;
     constexpr size_t kBack = 0x10000, kForward = 0x10000;
     const uintptr_t from = address > kBack ? address - kBack : 0;
@@ -887,8 +891,9 @@ int l_isJumpDestination(lua_State* L) {
     auto* proc = getProc(L);
     const auto address = static_cast<uintptr_t>(luaL_checkinteger(L, 1));
     auto guess = proc ? guessFunction(L, *proc, address) : std::nullopt;
-    if (!guess) { lua_pushboolean(L, false); return 1; }
-    const Arch arch = analyzerArchFor(*proc, address);
+    const auto machineArch = guess ? disassemblerArchFor(*proc, address) : std::expected<Arch, std::string>(std::unexpected(std::string()));
+    if (!guess || !machineArch) { lua_pushboolean(L, false); return 1; }
+    const Arch arch = *machineArch;
     std::vector<uint8_t> code(guess->stop - guess->start + 1);
     auto read = proc->read(guess->start, code.data(), code.size());
     bool jumpedTo = false;

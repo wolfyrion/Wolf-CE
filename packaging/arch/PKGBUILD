@@ -9,13 +9,13 @@
 #   WOLFCE_TRAINER_RUNNER  the release's trainer runner, installed as it is
 #                          (the same file the .deb and the AppImage carry)
 pkgname=wolf-ce
-pkgver=2.2.16
+pkgver=2.2.17
 pkgrel=1
 pkgdesc="Memory scanner, debugger and code injection tool for Linux, Wine, Proton and Steam games, compatible with Cheat Engine tables"
 arch=('x86_64')
 url="https://github.com/wolfyrion/Wolf-CE"
 license=('MIT')
-depends=('qt6-base' 'capstone' 'elfutils' 'openssl' 'zlib' 'hicolor-icon-theme')
+depends=('qt6-base' 'capstone' 'elfutils' 'openssl' 'zlib' 'hicolor-icon-theme' 'libcap')
 optdepends=('soundtouch: pitch-corrected audio under the speedhack'
             'mono: Mono/Unity dissector for native Mono games'
             'sqlite: the SQL objects of Lua scripts (createSQLite3Connection)')
@@ -54,6 +54,10 @@ build() {
 package() {
     DESTDIR="$pkgdir" cmake --install build
     install -Dm644 "$pkgname/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    # An update keeps the ptrace capability the user gave the programs.
+    install -Dm755 "$pkgname/packaging/arch/wolf-ce-ptrace" "$pkgdir/usr/share/libalpm/scripts/wolf-ce-ptrace"
+    install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" "$pkgname/packaging/arch/wolf-ce-ptrace-save.hook" \
+        "$pkgname/packaging/arch/wolf-ce-ptrace-restore.hook"
     install -Dm644 "$pkgname/packaging/wolf-ce.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/wolfce.svg"
     for size in 16 24 32 48 64 256 512; do
         install -Dm644 "$pkgname/packaging/icons/wolf-ce-$size.png" \

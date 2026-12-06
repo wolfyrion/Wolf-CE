@@ -1,0 +1,4 @@
+ffffffff81000000 T _stext
+ffffffff81001000 t do_one_initcall
+ffffffffc0a01000 t nvidia_open	[nvidia]
+0000000000000000 A fixed_percpu_data

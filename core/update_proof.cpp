@@ -103,8 +103,11 @@ std::vector<UpdateProofAnchor> findBaseAnchors(ProcessHandle& process, const Che
         }
         if (offset >= module->size) { skipped.push_back(where + ": past the end of the module"); continue; }
         const uintptr_t slot = module->base + offset;
-        const Arch arch = analyzerArchFor(process, slot);
-        if (arch != Arch::X86_64 && arch != Arch::X86_32) {
+        // A machine with no disassembler (unknown, or one Wolf CE does not
+        // decode) is skipped like any other that is not x86.
+        const auto machineArch = disassemblerArchFor(process, slot);
+        const Arch arch = machineArch ? *machineArch : Arch::X86_64;
+        if (!machineArch || (arch != Arch::X86_64 && arch != Arch::X86_32)) {
             skipped.push_back(where + ": only x86 code is read for anchors");
             continue;
         }

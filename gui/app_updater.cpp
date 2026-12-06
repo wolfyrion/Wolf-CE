@@ -29,7 +29,8 @@
 namespace ce::gui {
 
 namespace {
-constexpr const char* kCheckAtStart = "update/checkAtStart";
+constexpr const char* kCheckAtStart = "update/checkAtStart";   // 2.2.16 and older: a yes or no
+constexpr const char* kSchedule = "update/schedule";            // ce::updateScheduleName
 constexpr const char* kLastCheck = "update/lastCheck";
 constexpr const char* kSkipped = "update/skipped";
 constexpr const char* kTokenAccount = "github-update";
@@ -58,12 +59,15 @@ AppUpdater::AppUpdater(QWidget* window) : QObject(window), window_(window) {
     };
 }
 
-bool AppUpdater::automaticCheckDue() {
-    if (qEnvironmentVariableIsSet("WOLFCE_NO_UPDATE_CHECK") || QGuiApplication::platformName() == QLatin1String("offscreen")) return false;
+ce::UpdateSchedule AppUpdater::schedule() {
     QSettings s;
-    if (!s.value(kCheckAtStart, true).toBool()) return false;
-    const QDateTime last = s.value(kLastCheck).toDateTime();
-    return !last.isValid() || last.secsTo(QDateTime::currentDateTime()) > 24 * 3600;
+    return ce::updateScheduleFrom(s.value(kSchedule).toString().toStdString(), s.value(kCheckAtStart, true).toBool());
+}
+
+bool AppUpdater::automaticCheckDue(bool atStart) {
+    if (qEnvironmentVariableIsSet("WOLFCE_NO_UPDATE_CHECK") || QGuiApplication::platformName() == QLatin1String("offscreen")) return false;
+    const QDateTime last = QSettings().value(kLastCheck).toDateTime();
+    return ce::updateCheckDue(schedule(), atStart, last.isValid() ? last.secsTo(QDateTime::currentDateTime()) : -1);
 }
 
 bool AppUpdater::hasToken() { return QSettings().value("update/token", false).toBool(); }
@@ -261,6 +265,12 @@ void AppUpdater::failInstall(const QString& why) {
 
 void AppUpdater::install() {
     if (busy_) return;
+    // Installing ends with a restart, which would detach from the game and
+    // leave its scripts and frozen values behind: the user detaches first.
+    if (gameAttached_ && gameAttached_()) {
+        failInstall(tr("Wolf CE is attached to a game. Detach from it (or close the game) first, then choose Install."));
+        return;
+    }
     const ce::InstallKind kind = ce::installKindOf(facts_);
     const auto files = ce::updateFilesFor(release_, kind);
     if (!files) { failInstall(tr("This release has no file for %1.").arg(QString::fromStdString(ce::installKindText(kind)))); return; }

@@ -250,6 +250,11 @@ int main(int argc, char** argv) {
 
     int firstRows = -1, nextRows = -1, incRows = -1;
     bool snapshotStatus = false;
+    // The child's 16 MB buffer; under ASan the shadow's 256 MB come first.
+    for (auto* combo : dlg.findChildren<QComboBox*>()) {
+        const int at = combo->findText("(16 MB)", Qt::MatchContains);
+        if (at >= 0) combo->setCurrentIndex(at);
+    }
     if (wired2) {
         // 1) exact First Scan for the known value, then an exact Next Scan (unchanged).
         valueEdit->setText("12345");
@@ -270,10 +275,11 @@ int main(int argc, char** argv) {
             if (label->text().startsWith("Snapshot taken (")) snapshotStatus = true;
 
         ce::TargetProfile prof = ce::probeTarget(child);
-        if (!prof.guestCandidates.empty()) {
-            uintptr_t hostAddr = prof.guestCandidates.front().base + 0x1000;
+        for (const auto& guest : prof.guestCandidates) {
+            if (guest.size != (16u << 20)) continue;
+            uintptr_t hostAddr = guest.base + 0x1000;
             int32_t bigger = 99999;
-            proc.write(hostAddr, &bigger, sizeof(bigger));   // raise it above the snapshot
+            (void)proc.write(hostAddr, &bigger, sizeof(bigger));   // raise it above the snapshot
         }
         increasedBtn->click();
         app.processEvents();

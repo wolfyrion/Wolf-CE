@@ -1,6 +1,11 @@
 // Headless (offscreen Qt) smoke test for the Memory Viewer's wildcard AOB search:
 // a "??" wildcard in the pattern matches any byte, an exact pattern does not.
 // Searches this process's own memory. Exit 0 on success.
+//
+// A search that finds nothing walks all memory above (or below) its start.
+// Under ASan that includes terabytes of shadow, so the needles sit in two
+// pages of their own: one near the top of the address space for the forward
+// searches, one near the bottom for the backward ones.
 
 #include "gui/memorybrowser.hpp"
 #include "platform/linux/linux_process.hpp"
@@ -10,10 +15,22 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include <sys/mman.h>
 #include <unistd.h>
 
 // A distinctive 6-byte needle unlikely to occur elsewhere.
 static volatile uint8_t g_needle[6] = {0xDE, 0xAD, 0xBE, 0xEF, 0xCA, 0xFE};
+
+// The needle in a page of its own at `hint`, or the static one when that place is taken.
+static uintptr_t needleAt(uintptr_t hint) {
+    void* page = mmap(reinterpret_cast<void*>(hint), 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (page != reinterpret_cast<void*>(hint)) {
+        if (page != MAP_FAILED) munmap(page, 4096);
+        return reinterpret_cast<uintptr_t>(const_cast<uint8_t*>(g_needle));
+    }
+    std::memcpy(static_cast<uint8_t*>(page) + 0x100, const_cast<uint8_t*>(g_needle), sizeof g_needle);
+    return hint + 0x100;
+}
 
 int main(int argc, char** argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -21,7 +38,8 @@ int main(int argc, char** argv) {
 
     ce::os::LinuxProcessHandle proc(getpid());
     ce::gui::MemoryBrowser browser(&proc);
-    const uintptr_t at = reinterpret_cast<uintptr_t>(const_cast<uint8_t*>(g_needle));
+    const uintptr_t at = needleAt(0x7ff000000000);      // above ASan's allocator and shadow
+    const uintptr_t low = needleAt(0x10000000);         // below ASan's low shadow
 
     // Wildcard at index 1 (the 0xAD byte) still matches g_needle.
     std::vector<uint8_t> wpat = {0xDE, 0x00, 0xBE, 0xEF, 0xCA, 0xFE};
@@ -38,8 +56,8 @@ int main(int argc, char** argv) {
 
     // Backward search from just past the needle finds it (Find Previous); from the needle
     // itself it must look strictly below, so it must NOT return the needle.
-    uintptr_t backHit = browser.searchMemoryForTest(full, exactMask, at + 6, /*backward=*/true);
-    uintptr_t backAtNeedle = browser.searchMemoryForTest(full, exactMask, at, /*backward=*/true);
+    uintptr_t backHit = browser.searchMemoryForTest(full, exactMask, low + 6, /*backward=*/true);
+    uintptr_t backAtNeedle = browser.searchMemoryForTest(full, exactMask, low, /*backward=*/true);
 
     // focusPane raises the requested pane (CE double-click routing: Shift/exec ->
     // disassembler, Ctrl/data -> hex dump; the pure choice is unit-tested in cecore).
@@ -69,10 +87,10 @@ int main(int argc, char** argv) {
                    browser.triggerToolActionForTest("Dissect") && dissectFired;
 
     bool ok = (wildHit == at) && (exactHit != at) && (fullHit == at) &&
-              (backHit == at) && (backAtNeedle != at) && paneOk && addrBarOk && toolsOk;
+              (backHit == low) && (backAtNeedle != low) && paneOk && addrBarOk && toolsOk;
     printf("gui search smoke: %s (wild@needle=%d exactMismatch=%d full@needle=%d "
            "backFinds=%d backStrictlyBelow=%d paneFocus=%d addrBar=%d tools=%d)\n",
            ok ? "OK" : "FAILED", (int)(wildHit == at), (int)(exactHit != at), (int)(fullHit == at),
-           (int)(backHit == at), (int)(backAtNeedle != at), (int)paneOk, (int)addrBarOk, (int)toolsOk);
+           (int)(backHit == low), (int)(backAtNeedle != low), (int)paneOk, (int)addrBarOk, (int)toolsOk);
     return ok ? 0 : 1;
 }

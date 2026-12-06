@@ -13,6 +13,11 @@ for p in sorted(build.iterdir()):
     n = p.name
     if p.is_file() and ("fixture" in n or n.startswith("lib") and (n.endswith(".so") or n == "libcecore.so.2")):
         wanted.append(p)
+# The stand-in IL2CPP game and its GameAssembly.so (fake_il2cpp/), which the
+# IL2CPP bridge check starts.
+for p in [build / "fake_il2cpp_game", *sorted((build / "fake_il2cpp").glob("*.so"))]:
+    if p.is_file():
+        wanted.append(p)
 libs = set()
 for p in wanted:
     r = subprocess.run(["ldd", str(p)], capture_output=True, text=True)

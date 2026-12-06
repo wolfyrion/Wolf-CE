@@ -1206,6 +1206,27 @@ void test_lua_code_analysis(pid_t pid) {
            err.empty() ? "OK" : ("FAILED: " + err).c_str());
     printf("  findReferencedStrings + findStatics + findCodeCaves shaped: %s\n",
            err.empty() ? "OK" : ("FAILED: " + err).c_str());
+
+    // A machine with no disassembler: each analysis call gives nil and the
+    // reason instead of an error out of C++ (it threw std::invalid_argument).
+    struct NoMachine final : FakeProcessHandle {
+        using FakeProcessHandle::FakeProcessHandle;
+        TargetDescription targetDescription() override { return ProcessHandle::targetDescription(); }
+    };
+    NoMachine unknown(std::vector<FakeProcessHandle::Segment>{},
+                      std::vector<ModuleInfo>{{0x400000, 0x1000, "game.exe", "game.exe", true}});
+    LuaEngine noMachineLua;
+    noMachineLua.setProcess(&unknown);
+    const std::string noMachineError = noMachineLua.execute(
+        "for _, f in ipairs({'enumerateFunctions', 'buildCallGraph', 'findReferencedStrings', 'findStatics', 'findCodeCaves'}) do\n"
+        "  local r, why = _G[f]()\n"
+        "  assert(r == nil and type(why) == 'string' and #why > 0, f .. ' gave ' .. tostring(r))\n"
+        "end\n"
+        "local r, why = findAssemblyPattern('ret')\n"
+        "assert(r == nil and type(why) == 'string', 'findAssemblyPattern gave ' .. tostring(r))\n");
+    printf("  on a machine with no disassembler they give nil and the reason: %s %s\n",
+           noMachineError.empty() ? "OK" : "FAILED", noMachineError.c_str());
+    g_test_failures += noMachineError.empty() ? 0 : 1;
 }
 
 // The shipped example scripts (examples/*.lua) double as an API-drift guard.

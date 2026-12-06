@@ -3,6 +3,42 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.17: choose when Wolf CE looks for updates (2026-12-06)
+
+- Updates: **Settings > Network > Look for updates** chooses when Wolf CE
+  looks for a newer version: only when you ask, at each start (the
+  default, before only once a day), or at start and then every hour.
+  Install is refused while Wolf CE is attached to a game. When an older
+  copy (such as one installed from source into `~/.local`) starts although
+  the AUR or `.deb` package holds a newer Wolf CE, or comes first in PATH
+  before the package's, Wolf CE says so and how to remove it.
+
+- Make Update-Proof and the pointer part of Repair a Copy no longer close
+  Wolf CE on a game whose machine Wolf CE does not know: they skip with a
+  reason instead (found by a new fuzz harness). The Lua analysis
+  functions (`enumerateFunctions`, `findStatics`, `findCodeCaves` and the
+  others) give nil and the reason there instead of an error from inside
+  Wolf CE, and `wolfce-cli analyze` says why it cannot analyze the game.
+
+- Arch Linux: two AUR packages are ready, `wolf-ce-bin` (the release's own
+  package) and `wolf-ce` (built from the release's source). The Arch
+  packages now keep the ptrace capability you gave Wolf CE across updates:
+  a pacman hook gives it back to the programs that had it, and a new
+  install never gets it by itself. `docs/INSTALL.md` also shows how to
+  install the release's package with pacman straight from its URL.
+
+- Wolf CE builds on Alpine (musl) again: since 2.2.13 the crash report
+  needed glibc's `backtrace`. On musl the report says the stack is not
+  available.
+
+- C++ Classes (REDengine games): a frame on a thread's stack that held a
+  class's address next to a return address is no longer listed as an
+  object of that class.
+
+- Console games: an anonymous mapping of more than 64 GiB (a reservation,
+  such as a sanitizer's shadow) is no longer offered as the console's RAM,
+  where a scan of it would take hours.
+
 ## v2.2.16: a table's openProcess attaches the window (2026-12-05)
 
 - Lua: the hex view's `OnValueRender` and `OnCharacterRender` change the

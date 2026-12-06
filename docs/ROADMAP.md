@@ -29,8 +29,8 @@ and [ENGINE_GAMES.md](ENGINE_GAMES.md).
   downloads from, with a review of every table before it is listed. The
   window, the review and the list's checks are there from 2.2.6. Open:
   tables from other people.
-- **Packages.** An AUR package (`wolf-ce-bin`, prepared, not published
-  yet).
+- **Packages.** On the AUR since 6 December 2026: `wolf-ce-bin` (the
+  release's own package) and `wolf-ce` (built from the release's source).
 
 ## Wanted, not started
 

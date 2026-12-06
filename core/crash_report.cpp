@@ -8,7 +8,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+// glibc's backtrace(); musl (Alpine) has none, and a crash report there
+// says so instead of listing the stack.
+#if __has_include(<execinfo.h>)
 #include <execinfo.h>
+#define WOLFCE_HAVE_BACKTRACE 1
+#endif
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -90,12 +95,16 @@ void onCrash(int sig, siginfo_t* info, void*) {
             writeText(fd, "\n");
         }
         writeText(fd, "\nstack:\n");
+#ifdef WOLFCE_HAVE_BACKTRACE
         void* frames[64];
         const int count = ::backtrace(frames, 64);
         ::backtrace_symbols_fd(frames, count, fd);
         writeText(fd, "(");
         writeNumber(fd, static_cast<unsigned long>(count));
         writeText(fd, " frames)\n");
+#else
+        writeText(fd, "(not available: this C library has no backtrace)\n");
+#endif
         ::close(fd);
     }
     // Then as the signal would have ended the program (SA_RESETHAND put
@@ -150,8 +159,10 @@ bool installCrashHandler(const std::string& folder, const CrashReportHeader& hea
     g_headerLength = text.size();
     // backtrace() loads libgcc the first time, which may allocate: not in
     // the handler.
+#ifdef WOLFCE_HAVE_BACKTRACE
     void* warm[2];
     (void)::backtrace(warm, 2);
+#endif
     // Its own stack, for a crash that overflowed the main one.
     static std::vector<char> altStack(64 * 1024);
     stack_t alt {};

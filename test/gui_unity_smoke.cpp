@@ -271,15 +271,7 @@ static int fixtureProcess() {
     for (;;) pause();
 }
 
-int main(int argc, char** argv) {
-    if (argc == 2 && std::strcmp(argv[1], "--fixture") == 0) return fixtureProcess();
-    qputenv("QT_QPA_PLATFORM", "offscreen");
-    QApplication app(argc, argv);
-    if (argc == 3 && std::strcmp(argv[1], "--mono") == 0) return monoSmoke(static_cast<pid_t>(std::atoi(argv[2])));
-    if (argc == 3 && std::strcmp(argv[1], "--dotnet") == 0) return dotnetSmoke(static_cast<pid_t>(std::atoi(argv[2])));
-    if (argc == 4 && std::strcmp(argv[1], "--find-player") == 0)
-        return findPlayerSmoke(static_cast<pid_t>(std::atoi(argv[2])), argv[3]);
-
+[[maybe_unused]] static bool fixtureSmoke() {
     // The "game": the class record, its strings and two objects at a fixed
     // address in a small process of its own (this program started again
     // with --fixture, before Qt). Read in this process, or in a fork of
@@ -368,8 +360,28 @@ int main(int argc, char** argv) {
     window.searchClasses("nothing-like-this");
     const bool empty = tree->topLevelItemCount() == 0;
     ce::cacheIl2CppBridge(proc, nullptr);
+    return listed && added && player && empty;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--fixture") == 0) return fixtureProcess();
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    if (argc == 3 && std::strcmp(argv[1], "--mono") == 0) return monoSmoke(static_cast<pid_t>(std::atoi(argv[2])));
+    if (argc == 3 && std::strcmp(argv[1], "--dotnet") == 0) return dotnetSmoke(static_cast<pid_t>(std::atoi(argv[2])));
+    if (argc == 4 && std::strcmp(argv[1], "--find-player") == 0)
+        return findPlayerSmoke(static_cast<pid_t>(std::atoi(argv[2])), argv[3]);
+
+    // Under ASan the object search would walk the fixture's terabytes of
+    // shadow memory (it is this program too): its checks run without ASan.
+#ifdef __SANITIZE_ADDRESS__
+    const bool objects = true;
+    printf("  (the fixture's live objects: skipped under ASan, its shadow memory is terabytes)\n");
+#else
+    const bool objects = fixtureSmoke();
+#endif
     const bool runtime = il2cppRuntimeSmoke();
-    const bool ok = listed && added && player && empty && runtime;
+    const bool ok = objects && runtime;
     printf("GUI_UNITY_SMOKE %s\n", ok ? "OK" : "FAILED");
     return ok ? 0 : 1;
 }

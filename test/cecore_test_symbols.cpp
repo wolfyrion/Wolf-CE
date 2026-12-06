@@ -3366,6 +3366,14 @@ void test_red4_types() {
                objectsOk ? "OK" : "FAILED");
         if (!objectsOk) { printf("    slot=%x places=%zu", objects.classSlot, objects.places); for (const auto& o : objects.objects) printf(" %lx(%d,%lx)", (unsigned long)o.address, o.live, (unsigned long)o.holder); printf("\n"); }
         g_test_failures += objectsOk ? 0 : 1;
+        {
+            // The same words on a thread's stack (a frame with a return
+            // address next to the class's address) are no object.
+            FakeProcessHandle stack({FakeProcessHandle::Segment{{heap, memory.size(), MemProt::ReadWrite, MemType::Private, MemState::Committed, "[stack]"}, memory}}, {});
+            const bool none = ce::findRed4Objects(stack, heap + 0x100, image).objects.empty();
+            printf("  the class's address on a thread's stack is no object: %s\n", none ? "OK" : "FAILED");
+            g_test_failures += none ? 0 : 1;
+        }
         const bool restOk = own && own->fields.size() == 4 && references == std::vector<uintptr_t>{heap + 0x2830, heap + 0x2930, heap + 0x2A30} &&
                             ce::findRed4ClassReferences(game, 0).empty() && ce::findRed4ClassReferences(game, heap + 0x100, 1).size() == 1;
         printf("  the class's own fields alone; where objects hold the class's address: %s\n", restOk ? "OK" : "FAILED");
@@ -4123,6 +4131,23 @@ void test_pointer_table_repair() {
     bool merged = combined.changes.size() == 2 && combined.changes[0].what == "pointer" && combined.needsHandFix.size() == 1 &&
                   report.find("its pointer path is now") != std::string::npos;
     printf("  Repair a Copy lists the pointer repairs with the code ones: %s\n", merged ? "OK" : "FAILED");
+
+    // A machine Wolf CE does not know (no byte order): the broken records are
+    // named and left as they are, nothing is thrown (found by fuzz_update_proof).
+    struct NoMachine final : FakeProcessHandle {
+        using FakeProcessHandle::FakeProcessHandle;
+        TargetDescription targetDescription() override { return ProcessHandle::targetDescription(); }
+    };
+    NoMachine unknown({{{image, data.size(), MemProt::ReadWrite, MemType::Image, MemState::Committed, "game.exe"}, data}},
+                      {{image, data.size(), "game.exe", "game.exe", true}});
+    bool leftAlone = false;
+    try {
+        const auto none = ce::repairPointerRecords(unknown, table);
+        leftAlone = none.repaired.empty() && !none.notRepaired.empty() &&
+                    none.notRepaired[0].find("byte order") != std::string::npos;
+    } catch (const std::exception&) {}
+    printf("  on a machine of unknown byte order the records are left as they are, nothing thrown: %s\n", leftAlone ? "OK" : "FAILED");
+    g_test_failures += leftAlone ? 0 : 1;
 }
 
 void test_unreal_reader_reads() {

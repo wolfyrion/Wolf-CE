@@ -444,12 +444,18 @@ choices:
   version, which waits for the old one to end first.
 - **Later** closes the window; the Help menu keeps "Install Wolf CE
   2.x.y..." until you do.
-- **Skip This Version** stops the daily check from mentioning that
+- **Skip This Version** stops the check by itself from mentioning that
   version again.
 
-Wolf CE also looks once a day when it starts and says so in the status
-bar and the tray when a newer version is out; it does not open a window
-by itself. **Settings > Network > Updates** switches the daily look off.
+Install is refused while Wolf CE is attached to a game: the restart that
+follows would leave the game's scripts and frozen values behind. Detach
+or close the game first.
+
+Wolf CE also looks by itself and says so in the status bar and the tray
+when a newer version is out; it does not open a window by itself.
+**Settings > Network > Look for updates** chooses when: only when you
+ask, when Wolf CE starts (the default), or when it starts and then every
+hour while it runs.
 
 What is sent: one https request to `api.github.com` for the latest
 release, with "WolfCE" and its version as the program's name. Nothing

@@ -44,7 +44,7 @@ private:
     QComboBox* defaultValueTypeCombo_;
     QSpinBox* alignSpin_;
     QCheckBox* fastScanCheck_;
-    QCheckBox* updateCheckBox_ = nullptr;   // Network: look for a newer Wolf CE at start
+    QComboBox* updateScheduleCombo_ = nullptr;   // Network: when to look for a newer Wolf CE (ce::UpdateSchedule)
     QCheckBox* writableCheck_;
     QCheckBox* executableCheck_;
     QSpinBox* threadsSpin_;

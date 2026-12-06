@@ -71,7 +71,8 @@ emulators are described in [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Install
 
 Each [release](https://github.com/wolfyrion/Wolf-CE/releases) has four
-downloads, each with its `.sha256`:
+downloads, each with its `.sha256` and the publisher's signature of it
+([checking a download](docs/INSTALL.md)):
 
 | File | For |
 | --- | --- |

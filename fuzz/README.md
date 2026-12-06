@@ -46,6 +46,9 @@ that someone sends, and the ELF files of a game, must never crash Wolf CE.
 | `fuzz_console_query` | console RAM scan values for every type and console pointer paths, which must format and parse back unchanged |
 | `fuzz_gdb_remote` | the GDB remote protocol client against a stub that answers with the input (packets, run-length and escaped data, qSupported, target XML, register and memory replies), and an instruction assembled as `wolfce-cli gdb asm` does (AArch64, and x86-64) |
 | `fuzz_ceserver_thread` | the ceserver's `CMD_CREATETHREAD` from a hostile client: real, made-up and closed handles, start addresses, parameters and cut requests, served into a child the harness starts (nothing else is opened). Slow: each request creates a thread |
+| `fuzz_script_safety` | Auto Assembler scripts of a table someone sends: the safety warnings, the bytes `[DISABLE]` puts back and the bytes `[ENABLE]` writes |
+| `fuzz_agent_chat` | a model's reply as the AI Assistant reads it (Anthropic and OpenAI-style): text, tool calls with odd arguments, the conversation kept for the next request. The assistant is stopped at the first tool call, so no tool runs |
+| `fuzz_mcp_server` | MCP requests from a client (`wolfce-cli mcp`): single requests, batches, notifications, broken JSON-RPC; tool calls are left out, as they would attach to this machine's processes |
 
 Build them with clang; everything gets coverage, ASan and UBSan:
 

@@ -87,6 +87,13 @@ std::vector<uint64_t> scanConsoleRam(ProcessHandle& proc, const ConsoleRam& ram,
 /// The canonical console address of a mirror (N64 and PlayStation 0xA0...
 /// to 0x80..., Dreamcast 0x8C... to 0x0C..., PSP 0x48... to 0x08...).
 uint64_t canonicalConsoleAddress(std::string_view console, uint64_t address);
+/// Of several RAMs of one emulator (a 32X game's SDRAM and its Mega Drive's
+/// 68K RAM), the one holding console `address` (or its mirror); the first
+/// when none does. `regions` must not be empty.
+const ConsoleRam& consoleRamAt(const std::vector<ConsoleRam>& regions, uint64_t address);
+/// The table symbol of the RAM at `index` of a list of RAMs: CONSOLE_RAM for
+/// the first, CONSOLE_RAM_2, CONSOLE_RAM_3 ... for the others.
+std::string consoleRamSymbol(size_t index);
 /// The size of the game's own pointers: 2 on the 8- and 16-bit consoles, else 4.
 unsigned consolePointerSize(const ConsoleRam& ram);
 

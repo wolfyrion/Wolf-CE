@@ -2,6 +2,7 @@
 // cecore_test: values, tables, agent tools, codecs, parsers, symbols and
 // managed runtimes, clients of the remote protocols.
 #include "core/app_update.hpp"
+#include "core/whats_new.hpp"
 #include "core/proton_patterns.hpp"
 #include "core/table_search.hpp"
 #include "core/cheat_creator.hpp"
@@ -1806,6 +1807,31 @@ void test_console_cheats_newer() {
     }
     refuse("Dreamcast", "0E123456 00000001", "other than 00, 01, 02");
 
+    // Sega Saturn: Pro Action Replay 1 (16 bits), 3 (8 bits), D (condition) at the console's address.
+    expect("Sega Saturn", "16081234 03E7", 0x06081234, 2, 0x03E7);
+    expect("Sega Saturn", "36081236 0063", 0x06081236, 1, 0x63);
+    {
+        auto when = ce::parseConsoleCheat("Sega Saturn", "D6081000 0001+16081234 0063");
+        check("Saturn: a condition for the next code", when && when->size() == 1 && (*when)[0].when && (*when)[0].when->address == 0x06081000 &&
+                                                       (*when)[0].when->value == 1 && (*when)[0].address == 0x06081234);
+    }
+    refuse("Sega Saturn", "F6000914 C305", "master code");
+    refuse("Sega Saturn", "26081234 0001", "other than 1, 3");
+    // Commodore 64: BASIC POKEs (decimal or $hex), several joined with ':', or a hex ADDRESS:VALUE.
+    expect("Commodore 64", "POKE 53280,0", 0xD020, 1, 0);
+    expect("Commodore 64", "poke $c000, 255", 0xC000, 1, 0xFF);
+    expect("Commodore 64", "C000:3C", 0xC000, 1, 0x3C);
+    {
+        auto two = ce::parseConsoleCheat("Commodore 64", "POKE 2049,1:POKE 2050,2");
+        check("two POKEs joined with ':'", two && two->size() == 2 && (*two)[1].address == 2050 && (*two)[1].value == 2);
+    }
+    refuse("Commodore 64", "POKE 70000,1", "0 to 65535");
+    refuse("Commodore 64", "POKE 1024,300", "0 to 255");
+    refuse("Commodore 64", "POKE 1024", "POKE address,value");
+    // Sega 32X: its games' codes are the Mega Drive's, mostly for the 68K RAM.
+    expect("Sega 32X", "FF0F46:0009", 0xFF0F46, 2, 9);
+    check("the second RAM's table symbol", ce::consoleRamSymbol(0) == "CONSOLE_RAM" && ce::consoleRamSymbol(1) == "CONSOLE_RAM_2");
+
     // A cheat with a 32-bit condition as a table script: the size reaches the read.
     {
         auto held = ce::parseConsoleCheat("Nintendo DS", "52000100 00000064+02000200 00000001");
@@ -2201,6 +2227,31 @@ void test_console_ram_layout() {
     r = ce::ConsoleRam{"SNES", "test", "system RAM", reinterpret_cast<uintptr_t>(sram), sizeof(sram), 0x7E0000, 0, false};
     check(read(0x7E0000, 4) == 0x5A5A1234 && read(0x7E0001, 2) == 0x5A12, "SNES any alignment");
     check(!ce::libretroCoreLayout("libc.so.6") && !ce::libretroCoreLayout("unknowncore_libretro.so"), "unknown cores");
+    {
+        const auto saturn = ce::libretroCoreLayout("/usr/lib/libretro/yabause_libretro.so");
+        const auto kronos = ce::libretroCoreLayout("kronos_libretro.so");
+        check(saturn && kronos && saturn->console == "Sega Saturn" && saturn->consoleBase == 0x06000000 && saturn->swizzle == 1 &&
+              saturn->bigEndianConsole && ce::canonicalConsoleAddress("Sega Saturn", 0x26080000) == 0x06080000,
+              "Yabause and Kronos are the Saturn, its high work RAM from 0x06000000, the cache-through mirror folded");
+        // Big-endian words stored with their bytes swapped (swizzle 1): the word 0x5A5A1234 at 0x06000000.
+        alignas(4) uint8_t wram[4] = {0x5A, 0x5A, 0x34, 0x12};
+        r = ce::ConsoleRam{"Sega Saturn", "test", "high work RAM", reinterpret_cast<uintptr_t>(wram), sizeof(wram), 0x06000000, 1, true};
+        ce::os::LinuxProcessHandle self(getpid());
+        check(r.readValue(self, 0x06000000, 4) == std::optional<uint64_t>(0x5A5A1234) && read(0x06000002, 2) == 0x1234 && read(0x06000003, 1) == 0x34,
+              "Saturn words read big-endian");
+        // A 32X game in PicoDrive: its SDRAM and the Mega Drive's 68K RAM; each
+        // address is taken in the RAM that holds it (or its cache-through mirror).
+        alignas(4) uint8_t sdram[4] = {0x5A, 0x5A, 0x34, 0x12}, m68k[4] = {0x12, 0x34, 0x56, 0x78};
+        const std::vector<ce::ConsoleRam> both = {
+            {"Sega 32X", "test", "SDRAM", reinterpret_cast<uintptr_t>(sdram), sizeof(sdram), 0x06000000, 1, true},
+            {"Mega Drive", "test", "system RAM", reinterpret_cast<uintptr_t>(m68k), sizeof(m68k), 0xFF0000, 1, true}};
+        check(&ce::consoleRamAt(both, 0x06000002) == &both[0] && &ce::consoleRamAt(both, 0x26000000) == &both[0] &&
+              &ce::consoleRamAt(both, 0xFF0002) == &both[1] && &ce::consoleRamAt(both, 0x1234) == &both[0] &&
+              ce::consoleRamAt(both, 0xFF0000).readValue(self, 0xFF0000, 2) == std::optional<uint64_t>(0x3412) &&
+              both[0].readValue(self, 0x06000000, 4) == std::optional<uint64_t>(0x5A5A1234) &&
+              ce::consoleCpu(both[0]) == ce::consoleCpu(ce::ConsoleRam{"Sega Saturn"}),
+              "32X: the SDRAM or the 68K RAM by address, the first when neither holds it; SH-2 code");
+    }
     {
         const auto ps2 = ce::libretroCoreLayout("/usr/lib/libretro/play_libretro.so");
         check(ps2 && ps2->console == "PlayStation 2" && ps2->consoleBase == 0 && ce::canonicalConsoleAddress("PlayStation 2", 0x20200000) == 0x00200000 &&
@@ -3564,6 +3615,30 @@ void test_game_build_check() {
 // and how it is put in place.
 void test_app_update() {
     printf("\n── Test: updating Wolf CE itself ──\n");
+    {
+        // What's new: the changelog's sections by version, and the ones a user gets after an update.
+        const std::string changelog =
+            "# Changelog\n\nIntro.\n\n## Unreleased\n\n- Not out yet.\n\n"
+            "## v2.3.0: a new thing (2026-12-20)\n\n- New thing.\n\n```\n## not a heading\n```\n\n"
+            "## v2.2.18: fixes (2026-12-10)\n\n- Fix.\n\n"
+            "## v2.2.17: choose when (2026-12-06)\n\n- Updates.\n\n"
+            "## Older releases\n\n- Summed up.\n";
+        const auto all = ce::changelogReleases(changelog);
+        const bool parsed = all.size() == 3 && all[0].version == "2.3.0" && all[0].title == "a new thing" && all[0].date == "2026-12-20" &&
+                            all[0].text.find("- New thing.") == 0 && all[0].text.find("## not a heading") != std::string::npos &&
+                            all[2].version == "2.2.17" && all[2].text == "- Updates.";
+        const auto since = ce::releaseNotesSince(changelog, "2.2.17", "2.3.0");
+        const auto first = ce::releaseNotesSince(changelog, "", "2.2.18");
+        const auto none = ce::releaseNotesSince(changelog, "2.3.0", "2.3.0");
+        const auto capped = ce::releaseNotesSince(changelog, "1.0.0", "2.3.0", 2);
+        const bool picked = since.size() == 2 && since[0].version == "2.3.0" && since[1].version == "2.2.18" && first.size() == 1 &&
+                            first[0].version == "2.2.18" && none.empty() && capped.size() == 2 && capped[1].version == "2.2.18";
+        const auto built = ce::changelogReleases(ce::builtInChangelog());
+        const bool builtIn = !built.empty() && ce::compareVersions(built[0].version, CECORE_VERSION) <= 0 && !built[0].text.empty();
+        printf("  what's new: the changelog's sections, the ones since the last version seen, and the built-in changelog: %s\n",
+               parsed && picked && builtIn ? "OK" : "FAILED");
+        g_test_failures += parsed && picked && builtIn ? 0 : 1;
+    }
     {
         using S = ce::UpdateSchedule;
         // The setting: its text, else the yes or no of 2.2.16 and older.

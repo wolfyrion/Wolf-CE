@@ -722,15 +722,18 @@ int l_resolveConsolePointer(lua_State* L) {
 static int useConsoleRam(lua_State* L, std::vector<ce::ConsoleRam> regions) {
     const auto* found = &regions;
     consoleRamCache()[mainState(L)] = *found;
-    if (auto* r = getResolver(L)) {
-        r->unregisterNamedSymbol("CONSOLE_RAM");
-        r->registerNamedSymbol(found->front().hostBase, "CONSOLE_RAM");
-    }
+    // CONSOLE_RAM, and CONSOLE_RAM_2 ... for the other RAMs (a 32X game's 68K RAM).
+    if (auto* r = getResolver(L))
+        for (size_t i = 0; i < found->size(); ++i) {
+            r->unregisterNamedSymbol(ce::consoleRamSymbol(i));
+            r->registerNamedSymbol((*found)[i].hostBase, ce::consoleRamSymbol(i));
+        }
     lua_getfield(L, LUA_REGISTRYINDEX, "ce_user_symbols");
-    if (lua_istable(L, -1)) {
-        lua_pushinteger(L, static_cast<lua_Integer>(found->front().hostBase));
-        lua_setfield(L, -2, "CONSOLE_RAM");
-    }
+    if (lua_istable(L, -1))
+        for (size_t i = 0; i < found->size(); ++i) {
+            lua_pushinteger(L, static_cast<lua_Integer>((*found)[i].hostBase));
+            lua_setfield(L, -2, ce::consoleRamSymbol(i).c_str());
+        }
     lua_pop(L, 1);
     lua_createtable(L, static_cast<int>(found->size()), 0);
     lua_Integer i = 1;

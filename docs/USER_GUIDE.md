@@ -472,6 +472,11 @@ that looks at a private repository: **Settings > Network > GitHub token >
 Set Token...** keeps it in your desktop's keyring, and it is sent to
 `api.github.com` alone.)
 
+After an update, the first start of the new version shows **What's New in
+Wolf CE**: the changes since the version you had, from the changelog. It
+comes once per version. Tick "Do not show this after updates" to stop it;
+**Help > What's New...** shows the notes of your version at any time.
+
 ## Repair a Copy after an update
 
 When a table already broke, the Game page (View > Game Page) shows

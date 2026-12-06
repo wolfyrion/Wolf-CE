@@ -69,7 +69,15 @@ std::expected<std::vector<ConsoleRam>, std::string> findConsoleRam(ProcessHandle
         auto base = callWithRetry(proc, data, kRetroMemorySystemRam);
         if (!base) return std::unexpected("asking " + module.name + " for its RAM: " + base.error());
         if (!*base || !*bytes || *bytes > kMaxConsoleRam) {
-            why = module.name + " reports no system RAM (is a game loaded?)";
+            // Yabause gives no memory through the interface at all: its RAM is
+            // placed by a value (Find Console RAM... or console-ram ... place).
+            if (const auto layout = libretroCoreLayout(module.name); layout && (module.name.rfind("yabause_libretro", 0) == 0 ||
+                                                                                module.name.rfind("kronos_libretro", 0) == 0))
+                why = module.name + " gives no RAM through the libretro interface: place the " + std::string(layout->console) +
+                      "'s RAM by one value whose console and host addresses you know (Find Console RAM..., or wolfce-cli console-ram <pid> "
+                      "place \"" + std::string(layout->console) + "\" <console address> <host address>)";
+            else
+                why = module.name + " reports no system RAM (is a game loaded?)";
             continue;
         }
         ConsoleRam ram;
@@ -97,7 +105,27 @@ std::expected<std::vector<ConsoleRam>, std::string> findConsoleRam(ProcessHandle
         } else {
             ram.console = "unknown console";
         }
+        const bool picodrive = module.name.rfind("picodrive_libretro", 0) == 0;
         found.push_back(std::move(ram));
+        // PicoDrive running a 32X game: the SH-2s' SDRAM is the first member of
+        // Pico32xMem (null for any other game), 16-bit words in host order. It
+        // goes first, as the 32X game's own RAM; the 68K RAM stays second.
+        if (picodrive)
+            if (const uintptr_t symbol = resolver.lookup(module.name + "!Pico32xMem")) {
+                uint64_t sdram = 0;
+                if (auto got = proc.read(symbol, &sdram, sizeof sdram); got && *got == sizeof sdram && sdram) {
+                    ConsoleRam sh2;
+                    sh2.console = "Sega 32X";
+                    sh2.source = module.name;
+                    sh2.region = "SDRAM";
+                    sh2.hostBase = static_cast<uintptr_t>(sdram);
+                    sh2.size = 0x40000;
+                    sh2.consoleBase = 0x06000000;
+                    sh2.swizzle = 1;
+                    sh2.bigEndianConsole = true;
+                    found.insert(found.end() - 1, std::move(sh2));
+                }
+            }
     }
     if (found.empty()) {
         // A standalone emulator of a console that needs a BIOS (platform/linux/bios_emulators).

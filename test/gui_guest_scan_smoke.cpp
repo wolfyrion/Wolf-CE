@@ -74,7 +74,7 @@ static int consoleRamCheck(int argc, char** argv) {
     uintptr_t base = 0;
     QString expression;
     ce::ValueType type{};
-    QObject::connect(&dialog, &ce::gui::ConsoleRamDialog::found, [&](const ce::ConsoleRam& ram) { base = ram.hostBase; });
+    QObject::connect(&dialog, &ce::gui::ConsoleRamDialog::found, [&](const ce::ConsoleRam& ram, const QString& symbol) { if (symbol == "CONSOLE_RAM") base = ram.hostBase; });
     QObject::connect(&dialog, &ce::gui::ConsoleRamDialog::addressSelected,
                      [&](const QString& e, ce::ValueType t, const QString&) { expression = e; type = t; });
     bool found = false;
@@ -128,6 +128,15 @@ static int consoleRamCheck(int argc, char** argv) {
         cheat = host && cheatValue == QStringLiteral("90") && proc.read(host, &byte, 1) && expected && byte == *expected;
     }
     if (!cheat) std::printf("cheat code: %s = %s\n", cheatExpression.toUtf8().constData(), cheatValue.toUtf8().constData());
+    // With WOLFCE_CONSOLE_SECOND_CODE (a code for the emulator's second RAM, a
+    // 32X game's 68K RAM): its record names CONSOLE_RAM_2.
+    if (const char* second = std::getenv("WOLFCE_CONSOLE_SECOND_CODE"); second && *second && code && addCode) {
+        cheatExpression.clear();
+        code->setText(QString::fromLatin1(second));
+        addCode->click();
+        std::printf("WINDOW_SECOND_RAM=%s (%s)\n", cheatExpression.startsWith("CONSOLE_RAM_2+") ? "PASSED" : "FAILED",
+                    cheatExpression.toUtf8().constData());
+    }
     // Scan in the window: First Scan finds the marker at its console address,
     // Next Scan keeps it, and a double-click adds it.
     bool scanned = false;

@@ -18,6 +18,7 @@
 #include <QDir>
 #include "gui/mainwindow.hpp"
 #include "gui/aboutdialog.hpp"
+#include "gui/whats_new_dialog.hpp"
 #include "gui/memorybrowser.hpp"
 #include "gui/codefinder.hpp"
 #include "gui/graphicalmemoryview.hpp"
@@ -305,6 +306,21 @@ static bool usabilityChecks() {
     const bool aboutOk = about.windowTitle().contains("Wolf CE") && credits.contains("not affiliated with Cheat Engine") &&
                          credits.contains("cheat-engine-linux") && credits.contains("Taceddin Sancak") && credits.contains("Dark Byte") &&
                          credits.contains("Keystone") && credits.contains("Capstone") && credits.contains("Lua");
+    // What's New: the notes of this version from the built-in changelog; after
+    // an update once, not again for the same version, and not after the box is ticked.
+    QSettings().remove(ce::gui::WhatsNewDialog::kLastSeenKey);
+    QSettings().remove(ce::gui::WhatsNewDialog::kHiddenKey);
+    const auto firstEver = ce::gui::WhatsNewDialog::notesForStart(CECORE_VERSION, false);
+    QSettings().setValue(ce::gui::WhatsNewDialog::kLastSeenKey, "0.9.0");
+    const auto updated = ce::gui::WhatsNewDialog::notesForStart(CECORE_VERSION, true);
+    const auto again = ce::gui::WhatsNewDialog::notesForStart(CECORE_VERSION, true);
+    QSettings().setValue(ce::gui::WhatsNewDialog::kLastSeenKey, "0.9.0");
+    QSettings().setValue(ce::gui::WhatsNewDialog::kHiddenKey, true);
+    const auto hidden = ce::gui::WhatsNewDialog::notesForStart(CECORE_VERSION, true);
+    QSettings().remove(ce::gui::WhatsNewDialog::kHiddenKey);
+    ce::gui::WhatsNewDialog whatsNew(updated, true);
+    const bool whatsNewOk = firstEver.empty() && !updated.empty() && updated.front().version == CECORE_VERSION && again.empty() &&
+                            hidden.empty() && whatsNew.markdownForTest().contains(QStringLiteral("## " CECORE_VERSION));
     // Break and Trace conditions: Lua on the registers, 64-bit names with
     // their 32-bit aliases; a syntax error is reported, not run.
     ce::CpuContext context{};
@@ -319,9 +335,9 @@ static bool usabilityChecks() {
     ce::gui::RegisterCondition broken;
     const bool rejected = !broken.compile("RAX ==").empty() && !broken(context);
     const bool conditionOk = trueCase && falseCase && rejected;
-    std::printf("gui usability: rows=%d export=%d validation=%d UTF8=%d clear=%d bytes=%d arrange=%d about=%d condition=%d\n",
-        incremental, allValues, validation, unicode, cleared, arrayValidation, arrange, aboutOk, conditionOk);
-    return incremental && allValues && validation && unicode && cleared && arrayValidation && arrange && aboutOk &&
+    std::printf("gui usability: rows=%d export=%d validation=%d UTF8=%d clear=%d bytes=%d arrange=%d about=%d whatsnew=%d condition=%d\n",
+        incremental, allValues, validation, unicode, cleared, arrayValidation, arrange, aboutOk, whatsNewOk, conditionOk);
+    return incremental && allValues && validation && unicode && cleared && arrayValidation && arrange && aboutOk && whatsNewOk &&
            conditionOk;
 }
 

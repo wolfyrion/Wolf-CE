@@ -1,0 +1,1 @@
+A{"choices":[{"message":{"content":"ok","tool_calls":[{"id":"c1","function":{"name":"write","arguments":"{\"address\":\"0x10\",\"value\":5}"}},{"id":"c2","function":{"name":"x","arguments":{"a":1}}}]}}]}

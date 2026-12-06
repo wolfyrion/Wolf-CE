@@ -39,8 +39,9 @@ public:
     }
 
 signals:
-    /// The console RAM was found: register `CONSOLE_RAM` at its host base.
-    void found(const ce::ConsoleRam& ram);
+    /// A console RAM was found: register `symbol` (CONSOLE_RAM for the first,
+    /// CONSOLE_RAM_2 for a 32X game's 68K RAM) at its host base.
+    void found(const ce::ConsoleRam& ram, const QString& symbol);
     /// A value to add to the table: its address expression (CONSOLE_RAM+0x...),
     /// type and description.
     void addressSelected(const QString& expression, ce::ValueType type, const QString& description);
@@ -72,6 +73,8 @@ private:
     void traceWriter();
     ce::ProcessHandle* proc_;
     std::vector<ce::ConsoleRam> regions_;
+    /// The index in regions_ of the RAM holding console `address` (0 when none does).
+    size_t regionAt(uint64_t address) const { return size_t(&ce::consoleRamAt(regions_, address) - regions_.data()); }
     bool searched_ = false;
     QTableWidget* table_;
     QLabel* status_;

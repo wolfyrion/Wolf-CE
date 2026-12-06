@@ -122,6 +122,7 @@
 
 #include "gui/mainwindow_internal.hpp"
 #include "gui/aboutdialog.hpp"
+#include "gui/whats_new_dialog.hpp"
 #include <QItemSelectionModel>
 #include <QAction>
 namespace ce::gui {
@@ -1055,6 +1056,11 @@ void MainWindow::buildHelpMenu() {
         // Found by the check at start: said once, not put in the way.
         if (!newer.isEmpty() && !updater_->dialog())
             notify(tr("Wolf CE %1 is available").arg(newer), tr("Help > Install Wolf CE %1... shows what is new and installs it.").arg(newer));
+    });
+    help->addAction(tr("What's New..."), this, [this]() {
+        auto* dialog = new WhatsNewDialog(ce::releaseNotesSince(ce::builtInChangelog(), "", CECORE_VERSION, 1), false, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->show();
     });
     help->addAction(tr("About"), this, [this]() {
         auto* dialog = new AboutDialog(this);

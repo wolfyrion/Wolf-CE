@@ -1,0 +1,24 @@
+[ENABLE]
+aobscanmodule(hp,game.exe,29 47 10 8B ?? 10)
+alloc(newmem,$100,hp)
+label(return)
+newmem:
+  mov [rdi+10],#100
+  jmp return
+hp:
+  jmp newmem
+  nop
+return:
+registersymbol(hp)
+game.exe+1234:
+  db 90 90 90
+{$lua}
+shellExecute("x")
+{$asm}
+[DISABLE]
+hp:
+  db 29 47 10 8B 47 10
+game.exe+1234:
+  db 2B 47 10
+unregistersymbol(hp)
+dealloc(newmem)

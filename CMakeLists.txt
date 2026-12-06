@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cecore VERSION 2.2.17 LANGUAGES C CXX)
+project(cecore VERSION 2.2.18 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -279,6 +279,8 @@ add_library(cecore SHARED
     core/update_proof.cpp
     core/base_signatures.cpp
     core/app_update.cpp
+    core/whats_new.cpp
+    ${CMAKE_BINARY_DIR}/generated/changelog_text.cpp
     core/crash_report.cpp
     core/script_versions.cpp
     core/console_ram.cpp
@@ -510,6 +512,14 @@ if(wolfce_release_keys)
     set_source_files_properties(core/app_update.cpp PROPERTIES COMPILE_DEFINITIONS "WOLFCE_RELEASE_KEY=\"${wolfce_release_keys}\"")
 endif()
 
+# The changelog in the program, for the What's New window (core/whats_new):
+# written again when CMake runs, which a change to CHANGELOG.md makes it do.
+file(READ "${CMAKE_SOURCE_DIR}/CHANGELOG.md" wolfce_changelog)
+file(WRITE "${CMAKE_BINARY_DIR}/generated/changelog_text.cpp.new"
+     "#include \"core/whats_new.hpp\"\nnamespace ce {\nstd::string_view builtInChangelog() {\n    static const char text[] = R\"WOLFCE_CHANGELOG(${wolfce_changelog})WOLFCE_CHANGELOG\";\n    return {text, sizeof(text) - 1};\n}\n} // namespace ce\n")
+configure_file("${CMAKE_BINARY_DIR}/generated/changelog_text.cpp.new" "${CMAKE_BINARY_DIR}/generated/changelog_text.cpp" COPYONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/CHANGELOG.md")
+
 # ── Trainer runner ──
 # The one fixed program every program trainer starts with (runner/,
 # core/trainer_data.hpp); Wolf CE appends a trainer's cheats to it as data.
@@ -690,6 +700,7 @@ if(Qt6_FOUND)
         gui/mainwindow.cpp
         gui/mainwindow_menus.cpp
         gui/aboutdialog.cpp
+        gui/whats_new_dialog.cpp
         gui/mainwindow_process.cpp
         gui/mainwindow_scan.cpp
         gui/mainwindow_table.cpp
@@ -1481,7 +1492,7 @@ include(CPack)
 if(CECORE_FUZZ)
     target_compile_options(cecore PRIVATE ${CECORE_FUZZ_FLAGS})
     target_link_options(cecore PRIVATE -fsanitize=address,undefined)
-    set(CECORE_FUZZERS table_catalog json cheat_table wce trainer elf_symbols dwarf cetrainer expression table_file unreal rtti redscripts red4_types app_update il2cpp_instances godot python luajit rpgmaker_save gamemaker_data gamemaker_values re_engine v8_values java_histogram mono_dump dac_reply il2cpp_metadata il2cpp_binary pe console_cheats appearance game_profile rom_patch console_query gdb_remote ceserver_thread table_forms table_updates game_build update_proof)
+    set(CECORE_FUZZERS table_catalog json cheat_table wce trainer elf_symbols dwarf cetrainer expression table_file unreal rtti redscripts red4_types app_update il2cpp_instances godot python luajit rpgmaker_save gamemaker_data gamemaker_values re_engine v8_values java_histogram mono_dump dac_reply il2cpp_metadata il2cpp_binary pe console_cheats appearance game_profile rom_patch console_query gdb_remote ceserver_thread table_forms table_updates game_build update_proof script_safety agent_chat mcp_server)
     add_custom_target(fuzzers)
     foreach(name IN LISTS CECORE_FUZZERS)
         add_executable(fuzz_${name} fuzz/fuzz_${name}.cpp)

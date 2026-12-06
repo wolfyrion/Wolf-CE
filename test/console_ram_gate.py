@@ -37,6 +37,10 @@ CASES = [
     ("melonds", "wolfce.nds", 0x02200000, "Nintendo DS"),
     ("ppsspp", "wolfce.elf", 0x08900000, "PSP"),
     ("flycast", "wolfce-dc.elf", 0x0C100000, "Dreamcast"),
+    # The Saturn from a CD image, with Yabause's own BIOS stand-in (CORE_OPTIONS).
+    # Yabause gives no RAM through the libretro interface: it is placed by the
+    # marker. (Kronos stops without a BIOS file.)
+    ("yabause", "wolfce-saturn.iso", 0x06080000, "Sega Saturn"),
     # Play! runs a PlayStation 2 program without a BIOS (PCSX2 needs one).
     ("play", "wolfce-ps2.elf", 0x00200000, "PlayStation 2"),
     # A second core for a console: the same program, another emulator's memory.
@@ -44,6 +48,8 @@ CASES = [
     ("parallel_n64", "wolfce.z64", 0x80100000, "Nintendo 64"),
     ("picodrive", "wolfce.md", 0xFF0000, "Mega Drive"),
     ("picodrive", "wolfce.sms", 0xC000, "Master System"),
+    # A 32X program: the SH-2s' SDRAM first, the Mega Drive's 68K RAM after it.
+    ("picodrive", "wolfce.32x", 0x06020000, "Sega 32X"),
     ("blastem", "wolfce.md", 0xFF0000, "Mega Drive"),
     ("mesen", "wolfce.nes", 0x0010, "NES"),
     ("sameboy", "wolfce.gb", 0xC000, "Game Boy"),
@@ -62,6 +68,10 @@ CASES = [
     ("snes9x-standalone", "wolfce.sfc", 0x7E0000, "SNES"),
     ("desmume-cli", "wolfce.nds", 0x02200000, "Nintendo DS"),
     ("dosbox", "wolfce.com", 0x90000, "DOS PC"),
+    # VICE's C64 with a .prg it starts by itself (its own ROMs come with it).
+    ("vice", "wolfce.prg", 0xC000, "Commodore 64"),
+    # Hatari's Atari ST, running a GEMDOS program without a TOS ROM.
+    ("hatari", "WOLFST.TOS", 0xC0000, "Atari ST"),
 ]
 MARKER = 0x5A5A1234
 # Where each test program's code runs in console RAM (None: found by its first
@@ -76,10 +86,17 @@ CODE = {
     "PlayStation 2": (0x00100000, "lui", "addiu $t0, $t0, 1"),
     "Nintendo DS": (0x02004000, "mov", "mov r0, #1"),
     "Dreamcast": (0x0C010000, "mov.l", None),
+    "Sega Saturn": (None, "mov.l", None),
+    "Sega 32X": (0x06000100, "mov.l", None),
     "DOS PC": (None, "mov", "inc ax"),
+    "Commodore 64": (0x080E, "lda", None),
+    "Atari ST": (None, "lea.l", None),   # Capstone names the 68000 size   # after the sei, which has no operand
 }
 CONFIG = ('video_driver = "gl"\naudio_driver = "null"\ninput_driver = "x"\nmidi_driver = "null"\n'
-          'config_save_on_exit = "false"\nmenu_driver = "rgui"\n')
+          'config_save_on_exit = "false"\nmenu_driver = "rgui"\n'
+          'core_options_path = "/tmp/wolfce-ra-options.cfg"\n')
+# Core options: the Saturn cores boot a disc without a BIOS file.
+CORE_OPTIONS = 'yabause_force_hle_bios = "enabled"\nkronos_force_hle_bios = "enabled"\n'
 
 
 def cli_raw(tool, *args):
@@ -112,8 +129,17 @@ STANDALONE = {
     "snes9x-standalone": (["snes9x"], "snes9x"),
     "desmume-cli": (["desmume-cli"], "desmume-cli"),
     "dosbox": (["dosbox"], "dosbox"),
+    "vice": (["x64sc", "-default", "+sound", "-autostartprgmode", "1", "-autostart"], "x64sc"),
+    "hatari": (["hatari", "--tos", "none", "--sound", "off", "--confirm-quit", "false"], "hatari"),
 }
-PLACED = {"snes9x-standalone", "desmume-cli", "dosbox"}
+PLACED = {"snes9x-standalone", "desmume-cli", "dosbox", "yabause", "vice", "hatari"}
+# How the marker's bytes sit in the emulator's memory, when not as a little-endian word.
+# Consoles whose RAM is kept as big-endian 16-bit words in host order (swizzle 1):
+# a 32-bit value spans two stored words, so watches and the window take 16 bits.
+SWAPPED16 = {"Mega Drive", "Sega Saturn", "Sega 32X"}
+# The first bytes of a test program whose place in RAM is not known (CODE's None).
+CODE_BYTES = {"DOS PC": "b8 00 90 8e d8", "Sega Saturn": "d1 04 d2 05 21 22", "Atari ST": "41 f9 00 0c 00 00"}
+MARKER_BYTES = {"Sega Saturn": bytes([0x5A, 0x5A, 0x34, 0x12]), "Atari ST": bytes([0x5A, 0x5A, 0x12, 0x34])}   # big-endian words, bytes swapped in each
 
 
 def host_hits(pid, data):
@@ -144,6 +170,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
         return cli_raw(tool_, pid_, *prefix, *args) if pid_ is not None else cli_raw(tool_)
     config = pathlib.Path("/tmp/wolfce-ra.cfg")
     config.write_text(CONFIG)
+    pathlib.Path("/tmp/wolfce-ra-options.cfg").write_text(CORE_OPTIONS)
     if core in STANDALONE:
         command, process = STANDALONE[core]
         command = ["xvfb-run", "-a", *command, str(roms / program)]
@@ -173,7 +200,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
             # The marker's host copies: the RAM is the one where the console
             # program sees a write (it copies +0 to +8). DeSmuME keeps a second,
             # read-only copy that counts too, so the counter alone is not enough.
-            for host in host_hits(pid, MARKER.to_bytes(4, "little")):
+            for host in host_hits(pid, MARKER_BYTES.get(console, MARKER.to_bytes(4, "little"))):
                 place = ["place", console, hex(marker_at), hex(host)]
                 if cli_raw(tool, pid, *place, "write", hex(marker_at), "0x3C", "u8")[0] != 0:
                     continue
@@ -192,6 +219,8 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
             return result
         checks = result["checks"]
         checks["found"] = code == 0 and console in listing
+        if console == "Sega 32X":
+            checks["68k-ram-too"] = "Mega Drive system RAM" in listing and listing.index("Sega 32X") < listing.index("Mega Drive")
         checks["marker"] = value(cli(tool, pid, "read", hex(marker_at), "u32")[1]) == MARKER
         first = value(cli(tool, pid, "read", hex(marker_at + 4), "u32")[1])
         time.sleep(1)
@@ -300,6 +329,24 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
             code, _ = cheat(f"01{low + 0x64:06X} 0000ABCD+00{low + 0x68:06X} 000000EF")
             checks["cheat-condition"] = "not written" in held and back == 0 and read(spare, "u32") == 0x77
             checks["cheat-writes"] = code == 0 and read(spare + 4, "u16") == 0xABCD and read(spare + 8, "u8") == 0xEF
+        elif console == "Sega Saturn":
+            # Pro Action Replay: 1 (16 bits), 3 (8 bits), D (a 16-bit condition for the next code).
+            cli(tool, pid, "write", hex(spare), "0", "u32")
+            _, held = cheat(f"D{marker_at:07X} 0000+1{spare:07X} 0055")
+            back = read(spare, "u16")
+            cheat(f"D{marker_at:07X} 5A5A+1{spare:07X} 0077")
+            code, _ = cheat(f"1{spare + 4:07X} ABCD+3{spare + 8:07X} 00EF")
+            checks["cheat-condition"] = "not written" in held and back == 0 and read(spare, "u16") == 0x77
+            checks["cheat-writes"] = code == 0 and read(spare + 4, "u16") == 0xABCD and read(spare + 8, "u8") == 0xEF
+        elif console == "Sega 32X":
+            # A 32X game's Pro Action Replay codes are the Mega Drive's: they go to its 68K RAM.
+            cli(tool, pid, "write", "0xff0100", "0", "u16")
+            code, _ = cheat("FF0100:1234")
+            checks["cheat-68k-ram"] = code == 0 and read(0xFF0100, "u16") == 0x1234
+        elif console == "Commodore 64":
+            # BASIC POKEs, decimal and $hex, two joined with ':'.
+            code, _ = cheat(f"POKE {spare},99:POKE ${spare + 1:04X},7")
+            checks["cheat-poke"] = code == 0 and read(spare, "u8") == 99 and read(spare + 1, "u8") == 7
         elif console == "Master System":
             # Pro Action Replay 00AAAA:VV, also by the mirror of RAM at $E000.
             code, _ = cheat(f"00{spare:04X}:63")
@@ -345,7 +392,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
         code, listing = cli(tool, pid, "scan", hex(MARKER), "u32")
         checks["cli-scan"] = code == 0 and hex(marker_at) in listing.lower().split()
         # The marker as bytes in the console's order (a text or byte-pattern scan).
-        pattern = MARKER.to_bytes(4, "big" if console in ("Nintendo 64", "Mega Drive", "GameCube / Wii") else "little").hex(" ")
+        pattern = MARKER.to_bytes(4, "big" if console in ("Nintendo 64", "Mega Drive", "GameCube / Wii", "Sega Saturn", "Sega 32X", "Atari ST") else "little").hex(" ")
         code, listing = cli(tool, pid, "scan", pattern, "bytes")
         checks["bytes-scan"] = code == 0 and hex(marker_at) in listing.lower().split()
         # Lua: getConsoleRam() (or placeConsoleRam()) reports the region and registers CONSOLE_RAM.
@@ -409,7 +456,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
         # Find what writes: the counter at +4 is written all the time, so the
         # emulator's host instructions show up (a Mega Drive long spans two
         # stored words: watch its low word).
-        watch_at, watch_type = (marker_at + 6, "u16") if console == "Mega Drive" else (marker_at + 4, "u32")
+        watch_at, watch_type = (marker_at + 6, "u16") if console in SWAPPED16 else (marker_at + 4, "u32")
         code, writers = cli(tool, pid, "watch", hex(watch_at), "2", watch_type)
         found = re.search(r"(\d+) host instruction", writers)
         checks["find-writes"] = code == 0 and found is not None and int(found.group(1)) > 0
@@ -436,7 +483,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
         if console in CODE:
             code_at, mnemonic, instruction = CODE[console]
             if code_at is None:
-                _, hits = cli(tool, pid, "scan", "b8 00 90 8e d8", "bytes")
+                _, hits = cli(tool, pid, "scan", CODE_BYTES[console], "bytes")
                 code_at = next((int(h, 16) for h in hits.split() if h.startswith("0x")), None)
             code, listing = cli(tool, pid, "disasm", hex(code_at or 0), "4")
             first = listing.splitlines()[0].split(None, 2)[-1] if code == 0 and listing else ""
@@ -471,16 +518,19 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
             cli(tool, pid, "write", hex(marker_at), hex(MARKER), "u32")
             env = dict(os.environ, QT_QPA_PLATFORM="offscreen", WOLFCE_CONSOLE_POINTERS="1",
                        WOLFCE_CONSOLE_CODE=f"{hex(code_at)}:{CODE[console][1]}" if code_at else "",
+                       WOLFCE_CONSOLE_SECOND_CODE="FF0100:1234" if console == "Sega 32X" else "",
                        WOLFCE_CONSOLE_WRITERS=f"{hex(watch_at)}:{2 if watch_type == 'u16' else 4}" if core not in DOUBLE_MAPPED else "",
                        LD_LIBRARY_PATH=str(pathlib.Path(tool).parent.parent / "lib"))
             # A Mega Drive 32-bit value spans two stored words, so the window
             # (rightly) offers it 16 bits at a time: check the high half there.
-            size, expected = (2, MARKER >> 16) if console == "Mega Drive" else (4, MARKER)
+            size, expected = (2, MARKER >> 16) if console in SWAPPED16 else (4, MARKER)
             place = ["--place", console, prefix[3]] if prefix else []
             done = subprocess.run([str(window), "--console-ram", str(pid), hex(marker_at), hex(expected), str(size), *place],
                                   capture_output=True, text=True, timeout=120, env=env)
             result["window"] = (done.stdout + done.stderr).strip()[-300:]
             checks["window"] = "GUI_CONSOLE_RAM_RESULT=PASSED" in done.stdout
+            if console == "Sega 32X":
+                checks["window-68k-ram"] = "WINDOW_SECOND_RAM=PASSED" in done.stdout
         # Break and trace on the emulator's writer of the counter (last: it
         # stops the emulator and steps it, which a JIT core may not survive
         # unscathed). melonDS must refuse: its writer is never seen.

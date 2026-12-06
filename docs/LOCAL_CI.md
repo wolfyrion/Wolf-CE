@@ -105,9 +105,22 @@ later remove the old line. A copy that only knows the old key cannot take
 a release signed with the new one: it says the signature is not the
 publisher's, and its user downloads the new version by hand.
 
+The AUR's `wolf-ce-bin` (`tools/aur-prepare.sh` fills in the keys of
+`packaging/release-key.pub`) checks the same signature with OpenSSL before
+it installs the release's Arch package, and refuses it without one
+(`tools/check-aur.sh` tries a changed signature).
+
 Losing the key means no signed release can follow: installed copies would
 refuse every update and their users would have to download by hand. Keep a
-copy of it off this PC.
+copy of it off this PC, and check the copy once:
+
+```bash
+gpg --symmetric --output wolfce-release.key.gpg ~/.config/WolfCE/release.key   # a passphrase you keep elsewhere
+cp wolfce-release.key.gpg /run/media/$USER/<USB stick>/                      # and/or a password manager's file attachment
+gpg --decrypt wolfce-release.key.gpg > /tmp/k && wolfce-cli release-key /tmp/k; shred -u /tmp/k
+```
+
+The last line must print the key of `packaging/release-key.pub`.
 
 ## What runs where
 

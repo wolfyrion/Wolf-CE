@@ -529,7 +529,8 @@ void MainWindow::ensureConsoleRam() {
         statusBar()->showMessage(tr("The table's emulator records need the console RAM: %1 (Emulators > Find Console RAM... can place it by one known value)").arg(QString::fromStdString(found.error())), 10000);
         return;
     }
-    luaResolver_.registerNamedSymbol(found->front().hostBase, "CONSOLE_RAM");
+    for (size_t i = 0; i < found->size(); ++i)   // CONSOLE_RAM, and CONSOLE_RAM_2 for a 32X game's 68K RAM
+        luaResolver_.registerNamedSymbol((*found)[i].hostBase, ce::consoleRamSymbol(i));
     statusBar()->showMessage(tr("Found the %1 RAM for the table's records.").arg(QString::fromStdString(found->front().console)), 6000);
 }
 

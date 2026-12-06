@@ -1,0 +1,1 @@
+{"choices":[{"message":{"content":"ok","tool_calls":[{"id":"c0","function":{"nŸ›e":"write","arguments":"{\"address\nt":[{"type":"text","text":"Reading it."},{"type":"tool_use","id":"t1ts":{"a":1}}}]}}]}

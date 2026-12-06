@@ -10,6 +10,28 @@ downloads, each with its `.sha256`:
 | `wolf-ce-<version>-1-x86_64.pkg.tar.zst` | Arch Linux, CachyOS, EndeavourOS, Manjaro: `sudo pacman -U` it |
 | `wolfce_<version>_amd64.deb` | Ubuntu 24.04+, Debian 13, Linux Mint 22+: `sudo apt install ./` it |
 
+**Checking a download.** Each `.sha256` also has a `.sha256.sig`: the
+publisher's Ed25519 signature of it, by the key
+`8b8ca8922cde5f4788e813b31f5bcdafab84c4277c32e68c95531c37483b228b`
+(`packaging/release-key.pub` in the source). Wolf CE's own updater and the
+AUR's `wolf-ce-bin` take a release only with that signature. By hand, with
+the files in one folder:
+
+```bash
+sha256sum -c WolfCE-<version>-x86_64.AppImage.sha256
+wolfce-cli release-verify 8b8ca8922cde5f4788e813b31f5bcdafab84c4277c32e68c95531c37483b228b WolfCE-<version>-x86_64.AppImage.sha256
+```
+
+or without Wolf CE, with OpenSSL 3 (the signed bytes are the line
+`wolfce-release 1` followed by the checksum file):
+
+```bash
+f=WolfCE-<version>-x86_64.AppImage.sha256
+printf '302A300506032B6570032100%s' 8B8CA8922CDE5F4788E813B31F5BCDAFAB84C4277C32E68C95531C37483B228B | basenc --base16 -d | openssl pkey -pubin -inform DER -out wolfce-release.pem
+{ printf 'wolfce-release 1\n'; cat "$f"; } > signed.txt; tr -d '\n' < "$f.sig" | tr a-f A-F | basenc --base16 -d > signature.bin
+openssl pkeyutl -verify -pubin -inkey wolfce-release.pem -rawin -in signed.txt -sigfile signature.bin
+```
+
 **Steam Deck.** Use the portable build; SteamOS's system is read-only,
 so nothing needs installing:
 

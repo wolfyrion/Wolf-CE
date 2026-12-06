@@ -27,15 +27,23 @@ sum=$(cut -c1-64 "$package.sha256")
 extras=(wolf-ce.install wolf-ce-ptrace wolf-ce-ptrace-save.hook wolf-ce-ptrace-restore.hook)
 sumOf() { sha256sum "packaging/arch/$1" | cut -c1-64; }
 hooks="'$(sumOf wolf-ce-ptrace)' '$(sumOf wolf-ce-ptrace-save.hook)' '$(sumOf wolf-ce-ptrace-restore.hook)'"
+# The publisher's keys, for the signature check of wolf-ce-bin; the
+# package's checksum file must carry a signature by one of them.
+keys=$(grep -v '^[[:space:]]*#' packaging/release-key.pub | tr ', \t\r' '\n\n\n\n' | grep -E '^[0-9a-fA-F]{64}$' | sed "s/.*/'&'/" | paste -sd' ')
+[ -n "$keys" ] || { echo "aur-prepare: packaging/release-key.pub lists no key" >&2; exit 1; }
+[ -f "$package.sha256.sig" ] || { echo "aur-prepare: $package.sha256.sig is not in dist/" >&2; exit 1; }
 for name in wolf-ce-bin wolf-ce; do
     recipe="packaging/aur/$name/PKGBUILD"
     grep -q "^pkgver=$version\$" "$recipe" || { echo "aur-prepare: $recipe is not at $version" >&2; exit 1; }
     mkdir -p "$dest/$name"
-    first=$([ "$name" = wolf-ce-bin ] && echo "'$sum'" || echo "'SKIP'")   # a git tag is checked by git
+    # a git tag is checked by git; the release's checksum file and its
+    # signature are checked by the signature (prepare in the PKGBUILD).
+    first=$([ "$name" = wolf-ce-bin ] && echo "'$sum' 'SKIP' 'SKIP'" || echo "'SKIP'")
     # sha256sums spans two lines in the recipe: the package's (or the git
     # source's), then the three files beside the PKGBUILD.
-    awk -v first="$first" -v hooks="$hooks" '
+    awk -v first="$first" -v hooks="$hooks" -v keys="$keys" '
         /^sha256sums=\(/ { print "sha256sums=(" first; getline; print "            " hooks ")"; next }
+        /^_releasekeys=\(\)$/ { print "_releasekeys=(" keys ")"; next }
         { print }' "$recipe" > "$dest/$name/PKGBUILD"
     for f in "${extras[@]}"; do cp -p "packaging/arch/$f" "$dest/$name/"; done
     if command -v makepkg >/dev/null; then

@@ -294,8 +294,10 @@ void ConsoleRamDialog::use(std::vector<ce::ConsoleRam> regions) {
                                    (r.bigEndianConsole ? tr("big-endian, ") : tr("little-endian, ")) + layout,
                                    QString::fromStdString(r.source)};
         for (int c = 0; c < cells.size(); ++c) table_->setItem(row, c, new QTableWidgetItem(cells[c]));
-        emit found(r);
     }
+    // CONSOLE_RAM is the first RAM's (a 32X game: its SDRAM), CONSOLE_RAM_2 the
+    // second's (its Mega Drive 68K RAM): records name the RAM that holds them.
+    for (size_t i = 0; i < regions_.size(); ++i) emit found(regions_[i], QString::fromStdString(ce::consoleRamSymbol(i)));
     status_->setText(tr("Found. Table records use CONSOLE_RAM+offset, so they follow the RAM; open this window again "
                         "after the emulator restarts."));
     add_->setEnabled(true);
@@ -315,7 +317,7 @@ void ConsoleRamDialog::pointers(bool rescan) {
     else if (text.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) text = text.mid(2);
     bool ok = false;
     const uint64_t target = text.toULongLong(&ok, 16);
-    const ce::ConsoleRam& ram = regions_.front();
+    const ce::ConsoleRam& ram = ce::consoleRamAt(regions_, target);
     if (!ok || !ram.containsConsole(target, 1)) {
         status_->setText(tr("Enter the value's console address above (from a scan), then find its pointers."));
         return;
@@ -355,7 +357,7 @@ void ConsoleRamDialog::disassemble() {
     bool ok = false;
     const uint64_t address = text.toULongLong(&ok, 16);
     if (!ok) { status_->setText(tr("Enter a console address above to disassemble there.")); return; }
-    const auto code = ce::disassembleConsole(*proc_, regions_.front(), address, 64);
+    const auto code = ce::disassembleConsole(*proc_, ce::consoleRamAt(regions_, address), address, 64);
     if (!code) { status_->setText(QString::fromStdString(code.error())); return; }
     hits_->clear();
     lastHits_.clear();
@@ -369,7 +371,7 @@ void ConsoleRamDialog::disassemble() {
         item->setData(Qt::UserRole, hex(ins.address));
     }
     status_->setText(tr("%1 code at %2 (%n instruction(s)).", nullptr, int(code->size()))
-                         .arg(QString::fromStdString(ce::consoleCpu(regions_.front())), hex(address)));
+                         .arg(QString::fromStdString(ce::consoleCpu(ce::consoleRamAt(regions_, address))), hex(address)));
 }
 
 void ConsoleRamDialog::findWriters() {
@@ -386,7 +388,7 @@ void ConsoleRamDialog::findWriters() {
     status_->setText(tr("Watching %1 for 3 seconds...").arg(hex(address)));
     status_->repaint();
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const auto writers = ce::os::findConsoleWriters(*proc_, regions_.front(), address, length, 3.0);
+    const auto writers = ce::os::findConsoleWriters(*proc_, ce::consoleRamAt(regions_, address), address, length, 3.0);
     QApplication::restoreOverrideCursor();
     if (!writers) { status_->setText(QString::fromStdString(writers.error())); return; }
     hits_->clear();
@@ -414,7 +416,7 @@ void ConsoleRamDialog::traceWriter() {
     status_->setText(tr("Finding the writer of %1 and waiting for it to run...").arg(hex(address)));
     status_->repaint();
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const auto trace = ce::os::traceConsoleWriter(*proc_, regions_.front(), address, length, 32);
+    const auto trace = ce::os::traceConsoleWriter(*proc_, ce::consoleRamAt(regions_, address), address, length, 32);
     QApplication::restoreOverrideCursor();
     if (!trace) { status_->setText(QString::fromStdString(trace.error())); return; }
     hits_->clear();
@@ -439,7 +441,8 @@ void ConsoleRamDialog::addValue() {
     if (!ok || text.isEmpty()) { status_->setText(tr("Enter a console address, such as 0x7E0F34.")); return; }
     const auto type = static_cast<ce::ValueType>(type_->currentData().toInt());
     const size_t length = valueLength(type);
-    const ce::ConsoleRam& ram = regions_.front();
+    const size_t index = regionAt(hexAddress);
+    const ce::ConsoleRam& ram = regions_[index];
     if (type == ce::ValueType::String && ram.swizzle) {
         status_->setText(tr("This emulator stores the console's bytes swapped in words, so text cannot be a table "
                             "record here; add it as bytes."));
@@ -451,7 +454,7 @@ void ConsoleRamDialog::addValue() {
                             "emulator's layout.").arg(hex(hexAddress), hex(ram.consoleBase), hex(ram.consoleBase + ram.size - 1)));
         return;
     }
-    const QString expression = QStringLiteral("CONSOLE_RAM+") + hex(*host - ram.hostBase);
+    const QString expression = QString::fromStdString(ce::consoleRamSymbol(index)) + QStringLiteral("+") + hex(*host - ram.hostBase);
     const QString description = description_->text().trimmed().isEmpty()
         ? tr("%1 %2").arg(QString::fromStdString(ram.console), hex(hexAddress)) : description_->text().trimmed();
     emit addressSelected(expression, type, description);
@@ -460,18 +463,18 @@ void ConsoleRamDialog::addValue() {
 
 void ConsoleRamDialog::addCheat(const QString& description, const QString& code, bool enable) {
     if (regions_.empty() || code.isEmpty()) return;
-    const ce::ConsoleRam& ram = regions_.front();
-    auto writes = ce::parseConsoleCheat(ram.console, code.toStdString());
+    auto writes = ce::parseConsoleCheat(regions_.front().console, code.toStdString());
     if (!writes) { status_->setText(QString::fromStdString(writes.error())); return; }
-    // Check every write first: a code is added whole or not at all.
+    // Check every write first: a code is added whole or not at all. Each one
+    // goes to the RAM that holds it (a 32X game's codes are mostly for its 68K RAM).
     bool conditional = false;
     for (const auto& w : *writes) {
-        if (!ram.hostAddress(w.address, w.size)) {
+        if (!regions_[regionAt(w.address)].hostAddress(w.address, w.size)) {
             status_->setText(tr("%1 is outside the console RAM, or a %2-byte value cannot sit there in this emulator's "
                                 "layout.").arg(hex(w.address)).arg(w.size));
             return;
         }
-        if (w.when && !ram.hostAddress(w.when->address, w.when->size)) {
+        if (w.when && !regions_[regionAt(w.when->address)].hostAddress(w.when->address, w.when->size)) {
             status_->setText(tr("The code's condition reads %1, which is outside the console RAM.").arg(hex(w.when->address)));
             return;
         }
@@ -492,10 +495,12 @@ void ConsoleRamDialog::addCheat(const QString& description, const QString& code,
     }
     int n = 0;
     for (const auto& w : *writes) {
+        const size_t index = regionAt(w.address);
+        const ce::ConsoleRam& ram = regions_[index];
         const auto host = *ram.hostAddress(w.address, w.size);
         const ce::ValueType type = w.size == 1 ? ce::ValueType::Byte : w.size == 2 ? ce::ValueType::Int16 : ce::ValueType::Int32;
         const QString label = writes->size() == 1 ? name : tr("%1 (%2)").arg(name).arg(++n);
-        emit cheatSelected(QStringLiteral("CONSOLE_RAM+") + hex(host - ram.hostBase), type, label,
+        emit cheatSelected(QString::fromStdString(ce::consoleRamSymbol(index)) + QStringLiteral("+") + hex(host - ram.hostBase), type, label,
                            QString::number(w.value), enable);
     }
     status_->setText(tr("Added %1: switch it on in the table to apply the code.").arg(name));
@@ -544,14 +549,13 @@ int ConsoleRamDialog::importCheatFile(const QString& path) {
     if (!cheats) { status_->setText(QString::fromStdString(cheats.error())); return 0; }
     int added = 0;
     QStringList skipped;
-    const ce::ConsoleRam& ram = regions_.front();
     for (const auto& c : *cheats) {
-        auto writes = ce::parseConsoleCheat(ram.console, c.code);
+        auto writes = ce::parseConsoleCheat(regions_.front().console, c.code);
         bool fits = bool(writes);
         if (fits)
             for (const auto& w : *writes)
-                fits = fits && ram.hostAddress(w.address, w.size).has_value() &&
-                       (!w.when || ram.hostAddress(w.when->address, w.when->size).has_value());
+                fits = fits && regions_[regionAt(w.address)].hostAddress(w.address, w.size).has_value() &&
+                       (!w.when || regions_[regionAt(w.when->address)].hostAddress(w.when->address, w.when->size).has_value());
         if (!fits) { skipped << QString::fromStdString(c.description); continue; }
         addCheat(QString::fromStdString(c.description), QString::fromStdString(c.code), c.enabled);
         ++added;

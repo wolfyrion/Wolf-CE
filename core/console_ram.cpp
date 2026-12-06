@@ -194,6 +194,8 @@ uint64_t canonicalConsoleAddress(std::string_view console, uint64_t address) {
     // its physical address (from 0).
     if (console == "GameCube / Wii") return (address & 0x1FFFFFFF) | 0x80000000;
     if (console == "Dreamcast") return address & 0x1FFFFFFF;
+    // The Saturn's work RAM and the 32X's SDRAM also answer cache-through, at 0x20000000 above.
+    if (console == "Sega Saturn" || console == "Sega 32X") return address & 0x0FFFFFFF;
     if (console == "PSP") return address & 0x3FFFFFFF;
     // The PlayStation 2's 32 MiB also answer at 0x20000000 (uncached) and
     // 0x80000000 and 0xA0000000 (kernel); a raw code's address is the low part.
@@ -201,8 +203,21 @@ uint64_t canonicalConsoleAddress(std::string_view console, uint64_t address) {
     return address;
 }
 
+const ConsoleRam& consoleRamAt(const std::vector<ConsoleRam>& regions, uint64_t address) {
+    for (const auto& ram : regions)
+        if (ram.containsConsole(canonicalConsoleAddress(ram.console, address), 1)) return ram;
+    return regions.front();
+}
+
+std::string consoleRamSymbol(size_t index) {
+    return index == 0 ? std::string("CONSOLE_RAM") : "CONSOLE_RAM_" + std::to_string(index + 1);
+}
+
 unsigned consolePointerSize(const ConsoleRam& ram) {
-    return ram.console == "NES" || ram.console == "SNES" || ram.console == "Game Boy" || ram.console == "PC Engine" ? 2 : 4;
+    return ram.console == "NES" || ram.console == "SNES" || ram.console == "Game Boy" || ram.console == "PC Engine" ||
+                   ram.console == "Commodore 64"
+               ? 2
+               : 4;
 }
 
 namespace {
@@ -348,6 +363,8 @@ const std::vector<ConsoleLayout>& knownConsoleLayouts() {
         {"PSP", "RAM", 0x08000000, 32u << 20, 0, false},
         {"PlayStation 2", "main RAM", 0x00000000, 32u << 20, 0, false},
         {"Dreamcast", "system RAM", 0x0C000000, 16u << 20, 0, false},
+        {"Sega Saturn", "high work RAM", 0x06000000, 1u << 20, 1, true},
+        {"Sega 32X", "SDRAM", 0x06000000, 0x40000, 1, true},
         {"DOS PC", "conventional and upper memory", 0x0, 1u << 20, 0, false},
         {"Master System", "RAM (also Game Gear)", 0xC000, 0x2000, 0, false},
         {"Neo Geo Pocket", "RAM", 0x4000, 0x3000, 0, false},
@@ -356,6 +373,9 @@ const std::vector<ConsoleLayout>& knownConsoleLayouts() {
         {"ColecoVision", "RAM", 0x6000, 0x400, 0, false},
         {"Atari 2600", "RAM", 0x80, 0x80, 0, false},
         {"Atari Lynx", "RAM", 0x0000, 0x10000, 0, false},
+        {"Commodore 64", "RAM", 0x0000, 0x10000, 0, false},
+        // Hatari keeps ST RAM in the console's byte order; the first MiB (an ST of 1 MiB).
+        {"Atari ST", "ST RAM", 0x000000, 1u << 20, 0, true},
     };
     return layouts;
 }
@@ -437,6 +457,10 @@ std::optional<LibretroCoreLayout> libretroCoreLayout(std::string_view moduleName
         {"swanstation", {"PlayStation", 0x80000000, 0, false}},
         {"pcsx_rearmed", {"PlayStation", 0x80000000, 0, false}},
         {"flycast", {"Dreamcast", 0x0C000000, 0, false}},
+        // Yabause and Kronos give the Saturn's high work RAM, stored as the
+        // Mega Drive cores store theirs: big-endian words, bytes swapped in each.
+        {"yabause", {"Sega Saturn", 0x06000000, 1, true}},
+        {"kronos", {"Sega Saturn", 0x06000000, 1, true}},
         {"nestopia", {"NES", 0x0000, 0, false}},
         {"fceumm", {"NES", 0x0000, 0, false}},
         {"mesen", {"NES", 0x0000, 0, false}},

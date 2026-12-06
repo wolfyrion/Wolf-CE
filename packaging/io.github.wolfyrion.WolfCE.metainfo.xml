@@ -41,6 +41,15 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.18" date="2026-12-07">
+      <description>
+        <p>Find Console RAM reads the Sega Saturn (Yabause), the Sega 32X
+        (PicoDrive), the Commodore 64 (VICE) and the Atari ST (Hatari), with
+        cheat codes for 32X games and Commodore 64 POKEs. A What's New window
+        shows what changed after an update. The AUR's wolf-ce-bin installs a
+        release only with the publisher's signature.</p>
+      </description>
+    </release>
     <release version="2.2.17" date="2026-12-06">
       <description>
         <p>Settings > Network chooses when Wolf CE looks for a newer

@@ -5,6 +5,7 @@
 // a private repository's refusal and a build from source are handled.
 #include "core/signing.hpp"
 #include "gui/app_updater.hpp"
+#include <functional>
 #include "gui/table_browser.hpp"
 #include "gui/theme.hpp"
 #include "core/ct_file.hpp"
@@ -621,6 +622,70 @@ int main(int argc, char** argv) {
         ce::gui::TableBrowserDialog quiet("");
         quiet.refreshOnOpen();
         check("shared tables: a test run does not use the network", quiet.status().contains("test run"));
+    }
+
+    // A real update, run by hand after a release (not in CI): WOLFCE_UPDATE_FROM is the old
+    // version, WOLFCE_UPDATE_APPIMAGE its AppImage and WOLFCE_UPDATE_PORTABLE its portable
+    // archive, WOLFCE_UPDATE_EXPECT the folder with the new release's files. A copy of each
+    // is updated from the public project's latest release through the real network code and
+    // this build's release key, and must end as the release's own file.
+    if (const QString from = qEnvironmentVariable("WOLFCE_UPDATE_FROM"); !from.isEmpty()) {
+        const QString expect = qEnvironmentVariable("WOLFCE_UPDATE_EXPECT");
+        auto settleWhile = [](const std::function<bool()>& busy, int seconds) {
+            for (int i = 0; i < seconds * 100 && busy(); ++i) { QCoreApplication::processEvents(QEventLoop::AllEvents, 10); QThread::msleep(5); }
+        };
+        auto realUpdate = [&](const QString& what, const ce::InstallFacts& how) -> QString {
+            auto* real = new AppUpdater(&window);
+            real->setFacts(how);
+            real->setCurrentVersion(from);
+            real->setDownloadFolder(dir.path() + "/real-" + what);
+            real->setRestart([](const QString&) {});
+            bool ended = false, good = false;
+            QString text;
+            QObject::connect(real, &AppUpdater::installed, [&](bool o, const QString& t) { ended = true; good = o; text = t; });
+            real->check(true);
+            settleWhile([real]() { return real->busy(); }, 60);
+            QPushButton* go = nullptr;
+            if (real->dialog())
+                for (auto* button : real->dialog()->findChildren<QPushButton*>()) if (button->text() == "Install") go = button;
+            std::printf("    real %s: %s\n", qPrintable(what), qPrintable(real->status()));
+            if (go) go->click();
+            settleWhile([&ended]() { return !ended; }, 600);
+            std::printf("    real %s: %s\n", qPrintable(what), qPrintable(text));
+            const QString version = real->available();
+            if (real->dialog()) real->dialog()->close();
+            return good ? version : QString();
+        };
+        if (const QString old = qEnvironmentVariable("WOLFCE_UPDATE_APPIMAGE"); !old.isEmpty()) {
+            const QString copy = dir.path() + "/real/WolfCE.AppImage";
+            QDir().mkpath(dir.path() + "/real");
+            QFile::copy(old, copy);
+            ce::InstallFacts how;
+            how.program = "/tmp/.mount_real/usr/bin/wolfce";
+            how.appImage = copy.toStdString();
+            const QString version = realUpdate("AppImage", how);
+            QFile now(copy), want(expect + "/WolfCE-" + version + "-x86_64.AppImage");
+            const bool same = !version.isEmpty() && now.open(QIODevice::ReadOnly) && want.open(QIODevice::ReadOnly) && now.readAll() == want.readAll();
+            check("real: the old AppImage is now the release's AppImage, byte for byte", same && (QFile::permissions(copy) & QFileDevice::ExeOwner));
+        }
+        if (const QString old = qEnvironmentVariable("WOLFCE_UPDATE_PORTABLE"); !old.isEmpty()) {
+            const QString parent = dir.path() + "/real-portable-folder";
+            QDir().mkpath(parent);
+            QProcess::execute("tar", {"-xzf", old, "-C", parent});
+            const QStringList tops = QDir(parent).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+            const QString folder = tops.size() == 1 ? parent + "/" + tops[0] : QString();
+            ce::InstallFacts how;
+            how.program = (folder + "/usr/bin/wolfce").toStdString();
+            how.portableReadme = true;
+            const QString version = folder.isEmpty() ? QString() : realUpdate("portable", how);
+            QProcess cli;
+            cli.start(folder + "/usr/bin/wolfce-cli", {"--version"});
+            cli.waitForFinished(30000);
+            const QString said = QString::fromUtf8(cli.readAllStandardOutput()).trimmed();
+            std::printf("    real portable: the folder's wolfce-cli says '%s'\n", qPrintable(said));
+            check("real: the old portable folder holds the release's version, the old one kept as .old",
+                  !version.isEmpty() && said.endsWith(version) && QDir(folder + ".old").exists());
+        }
     }
 
     std::printf("gui update smoke: %s\n", failed ? "FAILED" : "OK");

@@ -13,6 +13,7 @@ extern "C" {
 #include <csignal>
 #include "gui/mainwindow.hpp"
 #include "core/app_update.hpp"
+#include "gui/whats_new_dialog.hpp"
 #include "gui/cheat_keys.hpp"
 #include "core/lua_code.hpp"
 #include "core/sound.hpp"
@@ -1180,6 +1181,20 @@ void MainWindow::buildAddressList() {
     hourlyUpdateCheck->setInterval(60 * 60 * 1000);
     connect(hourlyUpdateCheck, &QTimer::timeout, this, [this]() { if (updater_ && AppUpdater::automaticCheckDue(false)) updater_->check(false); });
     hourlyUpdateCheck->start();
+    // The first start of a new version: what changed since the one last seen
+    // (Help > What's New... shows it at any time).
+    {
+        QSettings s;
+        const bool existingUser = s.contains("update/lastCheck") || s.contains("geometry") || s.contains("mainwindow/geometry");
+        QTimer::singleShot(1500, this, [this, existingUser]() {
+            if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
+            const auto notes = WhatsNewDialog::notesForStart(QStringLiteral(CECORE_VERSION), existingUser);
+            if (notes.empty()) return;
+            auto* dialog = new WhatsNewDialog(notes, true, this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->show();
+        });
+    }
     // An older copy started although the system's package holds a newer Wolf
     // CE (or another copy comes first in PATH): shown until the user says
     // not to show that note again.
@@ -3644,9 +3659,9 @@ void MainWindow::addEmulatorMenu(QMenu* menu) {
         trackTargetWindow(dlg);
         // CONSOLE_RAM: the host address of the console RAM's first byte, so
         // records written as CONSOLE_RAM+offset follow the RAM.
-        connect(dlg, &ConsoleRamDialog::found, this, [this](const ce::ConsoleRam& ram) {
-            luaResolver_.unregisterNamedSymbol("CONSOLE_RAM");
-            luaResolver_.registerNamedSymbol(ram.hostBase, "CONSOLE_RAM");
+        connect(dlg, &ConsoleRamDialog::found, this, [this](const ce::ConsoleRam& ram, const QString& symbol) {
+            luaResolver_.unregisterNamedSymbol(symbol.toStdString());
+            luaResolver_.registerNamedSymbol(ram.hostBase, symbol.toStdString());
         });
         connect(dlg, &ConsoleRamDialog::addressSelected, this,
                 [this, dlg](const QString& expression, ce::ValueType type, const QString& description) {

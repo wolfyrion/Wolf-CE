@@ -3,7 +3,7 @@
 ///
 /// Codes that write RAM turn into table records: Pro Action Replay (SNES,
 /// Mega Drive), GameShark (N64, PlayStation, Game Boy), CodeBreaker (GBA,
-/// decrypted; Dreamcast), Action Replay (Nintendo DS with its offset
+/// decrypted; Dreamcast), Pro Action Replay (Sega Saturn), Action Replay (Nintendo DS with its offset
 /// codes; GameCube and Wii, decrypted), CWCheat (PSP), raw codes and .pnach
 /// lines (PlayStation 2), Gecko (GameCube and Wii), Pro Action Replay
 /// (Master System, Game Gear) and plain ADDRESS:VALUE codes. Game Genie codes patch the
@@ -45,7 +45,7 @@ struct ConsoleCheatWrite {
 /// One code (a line of a cheat list, several codes may be joined with '+')
 /// for `console` ("SNES", "Nintendo 64", "Mega Drive", "NES", "Game Boy",
 /// "Game Boy Advance", "PlayStation", "PC Engine", "Nintendo DS", "PSP",
-/// "PlayStation 2", "GameCube / Wii", "Dreamcast", "Master System" (also
+/// "PlayStation 2", "GameCube / Wii", "Dreamcast", "Sega Saturn", "Master System" (also
 /// "Game Gear"), or "" for plain ADDRESS:VALUE codes). On "GameCube / Wii"
 /// a code with "AR:" in front is Action Replay, else Gecko. A condition of the newer consoles' codes covers
 /// the codes after it until its end code or for its number of codes. A conditional GameShark code (Nintendo 64 D0-D3,

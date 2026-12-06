@@ -6,7 +6,7 @@
 
 namespace {
 const char* const kConsoles[] = {"SNES", "Nintendo 64", "Mega Drive", "NES", "Game Boy", "Game Boy Advance", "PlayStation",
-                                 "Nintendo DS", "PSP", "PlayStation 2", "GameCube / Wii", "Dreamcast", "Master System", ""};
+                                 "Nintendo DS", "PSP", "PlayStation 2", "GameCube / Wii", "Dreamcast", "Sega Saturn", "Sega 32X", "Commodore 64", "Atari ST", "Master System", ""};
 
 void checkCheats(const std::vector<ce::RetroArchCheat>& cheats) {
     if (cheats.empty() || cheats.size() > 4096) __builtin_trap();

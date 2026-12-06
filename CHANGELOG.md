@@ -3,6 +3,53 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.18: Saturn, 32X, Commodore 64 and Atari ST (2026-12-07)
+
+- What's New: on the first start of a new version, a window shows what
+  changed since the version you had (from this changelog, built into the
+  program). It comes once per version; "Do not show this after updates"
+  stops it, and **Help > What's New...** shows it at any time.
+
+- Emulators: the Sega Saturn. Its high work RAM by console address
+  (`0x06000000`, 1 MiB, also through the cache-through mirror at
+  `0x26000000`), its SH-2 code in the console code view, and Pro Action
+  Replay codes (`1`, `3` and the condition `D`). Yabause gives no memory
+  through RetroArch's interface, so the RAM is placed by one value found
+  by a scan, and Wolf CE says so. Checked on Yabause with a test program
+  on a CD image, booted without a BIOS: all 24 checks of the emulator
+  check pass.
+
+- Emulators: the Sega 32X, in RetroArch's PicoDrive core. A 32X game's
+  SDRAM by console address (`0x06000000`, 256 KiB, also through the
+  cache-through mirror at `0x26000000`), listed first, and the Mega
+  Drive's 68K RAM after it; scans search both, and the SH-2 code shows in
+  the console code view. Checked with a test program PicoDrive boots
+  without a BIOS: all 24 checks of the emulator check pass.
+- Emulators: the Commodore 64 and the Atari ST. In VICE (`x64sc`) and
+  Hatari, as in any emulator with no interface to ask, the RAM is placed
+  by one value (**Find Console RAM...**, Other emulators): the C64's 64 KiB
+  and the first MiB of the ST's RAM, by console address, with their code
+  in the console code view (6510, 68000). C64 cheats are BASIC POKEs
+  (`POKE 53280,0`, or `$D020`), several joined with `:`. Checked with test
+  programs in VICE and in Hatari without a TOS ROM: all 23 checks pass on
+  each.
+- Emulators: cheat codes for 32X games. They are the Mega Drive's (Pro
+  Action Replay `FFXXXX:VVVV`), mostly for the 68K RAM; each write goes to
+  the RAM that holds it, in the window, the CLI, Lua and the agents' tools.
+  A table record in the 68K RAM is `CONSOLE_RAM_2+offset`, which a table
+  finds again by itself after the emulator restarts.
+- Emulators: when an emulator gives more than one RAM, the **Find Console
+  RAM...** window named the last one as `CONSOLE_RAM` while its records
+  were made in the first; it now names the first. The code view, find
+  what writes and pointer search take the RAM that holds the address.
+- AUR: `wolf-ce-bin` takes a release only when its checksum file carries
+  the publisher's signature (the same Ed25519 key as Wolf CE's updater),
+  checked with OpenSSL before the package is made. INSTALL.md shows how to
+  check a download by hand, with `wolfce-cli release-verify` or OpenSSL.
+- Crash tests: libFuzzer harnesses for a table's Auto Assembler scripts as
+  the safety review reads them, a model's reply as the AI Assistant reads
+  it, and MCP requests from a client.
+
 ## v2.2.17: choose when Wolf CE looks for updates (2026-12-06)
 
 - Updates: **Settings > Network > Look for updates** chooses when Wolf CE

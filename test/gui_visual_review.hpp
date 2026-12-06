@@ -367,7 +367,7 @@ static int renderGuiReview(const QString& directory, pid_t pid, uintptr_t valueA
                 };
             };
             for (const auto& [action, name] : std::vector<std::pair<QString, QString>>{
-                     {"About", "about"}, {"Process/System Info", "process-info"},
+                     {"About", "about"}, {"What's New...", "whats-new"}, {"Process/System Info", "process-info"},
                      {"Speedhack...", "speedhack"}, {"Show Cheat Table Lua Script", "table-lua"},
                      {"Auto Assemble...", "auto-assemble"}, {"Connect to Wolf CE Server...", "ceserver"},
                      {"Connect to GDB / QEMU...", "gdb"}, {"Memory Allocations...", "allocations"},

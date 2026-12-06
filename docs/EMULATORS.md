@@ -71,6 +71,8 @@ wolfce-cli console-ram <pid> write 0x7E0004 99 u16
 | gearcoleco | ColecoVision | RAM, `0x6000`, 1 KiB |
 | stella, stella2014 | Atari 2600 | RAM, `0x80`, 128 bytes |
 | handy, mednafen_lynx | Atari Lynx | RAM, `0x0000`, 64 KiB |
+| yabause, kronos | Sega Saturn | high work RAM, `0x06000000`, 1 MiB (also by its cache-through mirror at `0x26000000`); placed by a value, see below |
+| picodrive with a 32X game | Sega 32X | SDRAM, `0x06000000`, 256 KiB (also by its cache-through mirror at `0x26000000`), then the Mega Drive's 68K RAM, see below |
 
 Some cores keep the console's RAM in the PC's byte order word by word: N64
 cores store RDRAM as 32-bit words (a byte at console address A is at offset
@@ -82,9 +84,29 @@ bsnes (the accuracy core) only answers for save RAM through this interface;
 Wolf CE says so instead of guessing. Use snes9x, or **Emulators > Console RAM
 scan...** with a value you see on screen.
 
+PicoDrive running a 32X game gives two RAMs: the SDRAM of the 32X's two
+SH-2 processors (found through PicoDrive's own `Pico32xMem`), listed first,
+and the Mega Drive's 68K RAM after it. Scans search both, and reading,
+writing, freezing, the code view and find what writes take an address of
+either. Table records, cheat codes and the agents' scan use the first, the
+SDRAM; a value in the 68K RAM is read and written by its address
+(`0xFF0000` up), and its table record is `CONSOLE_RAM_2+offset`. A 32X
+game's cheat codes are the Mega Drive's (mostly for the 68K RAM), and each
+write goes to the RAM that holds it.
+
+Yabause (Sega Saturn) answers for no memory at all through the interface.
+Its high work RAM is placed instead, as for a standalone emulator: one
+value whose console address you know (from a cheat code or a guide) and
+whose place in the emulator you found by a scan (**Find Console RAM...**,
+or `wolfce-cli console-ram <pid> place "Sega Saturn" <console address>
+<host address>`). Yabause runs a game without a BIOS file when its core
+option "Force HLE BIOS" is on. Kronos stops without a BIOS file, so it is
+not in the live check.
+
 Checked on: snes9x, Mupen64Plus-Next, Genesis Plus GX (Mega Drive and Master System), Nestopia, mGBA,
 Gambatte, Beetle PCE Fast, melonDS (direct boot, no BIOS needed), PPSSPP and
-Flycast (a plain SH-4 program, booted by Flycast's own BIOS replacement) (`tools/check-emulators.sh`, below). The other rows of the table use the same
+Flycast (a plain SH-4 program, booted by Flycast's own BIOS replacement), Yabause
+(a Saturn CD image with its SH-2 program, booted by Yabause's own BIOS stand-in), PicoDrive (a 32X program, booted by PicoDrive's own BIOS stand-in) (`tools/check-emulators.sh`, below). The other rows of the table use the same
 interface and are checked as their test programs are added.
 
 ### In the app
@@ -103,9 +125,12 @@ without `0x` or `$`), a value type and a description. The record is written as
 `CONSOLE_RAM+offset`, a symbol the window sets to the RAM's start, so after the
 emulator restarts, the records find their values again by themselves: a
 table that uses `CONSOLE_RAM` looks for the console RAM when it is loaded
-with the emulator attached, or when you attach to the emulator. In Lua,
+with the emulator attached, or when you attach to the emulator. When the
+emulator gives a second RAM (a 32X game's Mega Drive 68K RAM), a value
+there is written as `CONSOLE_RAM_2+offset`. In Lua,
 `getConsoleRam()` returns the region(s) (`address`, `size`,
-`consoleAddress`, `console`, `core`) and registers `CONSOLE_RAM`; after it,
+`consoleAddress`, `console`, `core`) and registers `CONSOLE_RAM` (and
+`CONSOLE_RAM_2` for a second RAM); after it,
 `readConsoleRam(address, size)` and `writeConsoleRam(address, size, value)`
 read and write by console address, as the console sees the value, and
 `scanConsoleRam(value, size [, previous])` returns the console addresses
@@ -153,8 +178,10 @@ assembled into console RAM:
 | PlayStation, PSP | MIPS | yes |
 | Game Boy Advance, Nintendo DS | ARM and Thumb (`thumb`) | yes |
 | DOS (DOSBox) | x86, 16-bit | yes |
-| Mega Drive | 68000 | no |
+| Mega Drive, Atari ST | 68000 | no |
+| Commodore 64 | 6510 (6502) | no |
 | Dreamcast | SH-4 | no |
+| Sega Saturn, Sega 32X | SH-2, big-endian | no |
 | SNES | 65816 (8-bit accumulator and index) | no |
 | NES, PC Engine | 6502, 65C02 | no |
 | Game Boy | not supported (no disassembler for its CPU) | no |
@@ -226,6 +253,7 @@ when you switch it on (codes marked enabled in the file are switched on).
 | SNES | Pro Action Replay `7E0DBE63`; banks `00`-`3F` and `80`-`BF` below `$2000` are WRAM |
 | Nintendo 64 | GameShark `80XXXXXX 00VV` (8-bit), `81XXXXXX VVVV` (16-bit), also `A0`/`A1`/`88`/`89`; conditions `D0`-`D3`; repeat `50` |
 | Mega Drive | Pro Action Replay `FFXXXX:VVVV` (16-bit) |
+| Sega 32X | the Mega Drive's: Pro Action Replay `FFXXXX:VVVV` writes the 68K RAM; each code goes to the RAM that holds its address |
 | Game Boy | GameShark `01VVLLHH` |
 | Game Boy Advance | CodeBreaker, decrypted: `3AAAAAAA 00VV`, `8AAAAAAA VVVV`; conditions `7` and `A`; slide `4` |
 | PlayStation | GameShark `30AAAAAA 00VV`, `80AAAAAA VVVV`; conditions `D0`-`D3`, `E0`-`E3`; repeat `50` |
@@ -234,6 +262,8 @@ when you switch it on (codes marked enabled in the file are switched on).
 | PlayStation 2 | raw codes as PCSX2 reads them: `0AAAAAAA 000000VV`, `1AAAAAAA 0000VVVV`, `2AAAAAAA VVVVVVVV`; conditions `D` (one code) and `E` (several); also a `.pnach` line, `patch=1,EE,2AAAAAAA,extended,VVVVVVVV` or `...,word,...` |
 | GameCube, Wii | Gecko `04AAAAAA VVVVVVVV` (32-bit), `02AAAAAA NNNNVVVV` and `00AAAAAA NNNN00VV` (16 and 8 bits, written NNNN+1 times), from `0x80000000` (`05`/`03`/`01`: `0x81000000`); conditions `20`-`2E` until `E0000000 80008000` |
 | Dreamcast | CodeBreaker `00AAAAAA 000000VV`, `01AAAAAA 0000VVVV`, `02AAAAAA VVVVVVVV`; condition `0D` |
+| Sega Saturn | Pro Action Replay `1AAAAAAA VVVV` (16-bit), `3AAAAAAA 00VV` (8-bit); condition `DAAAAAAA VVVV` (the next code while 16 bits there equal VVVV); the master code (`F`) is left out |
+| Commodore 64 | BASIC `POKE 53280,0` (decimal, or hex after `$`), several joined with `:` |
 | any | `ADDRESS:VALUE` in hex; the value's digits give its size |
 
 Several codes can be joined with `+`. Game Genie codes patch the cartridge
@@ -323,15 +353,18 @@ placeConsoleRam("SNES", 0x7E0F34, 0x55A0A441FA34)   -- then as getConsoleRam()
 ```
 
 Known consoles: NES, SNES, Nintendo 64, Game Boy, Game Boy Advance, Nintendo
-DS, Mega Drive, PC Engine, PlayStation, PSP, Dreamcast, Master System (also
+DS, Mega Drive, PC Engine, PlayStation, PSP, Dreamcast, Sega Saturn, Sega 32X, Master System (also
 Game Gear), Neo Geo Pocket, WonderSwan, Virtual Boy, ColecoVision, Atari
-2600, Atari Lynx and "DOS PC" (DOSBox: the first MiB, by linear address). A mirror address an emulator shows (N64
-`0xA0...`, Dreamcast `0x8C...`, PSP `0x48...`) is taken as the RAM it mirrors.
+2600, Atari Lynx, Commodore 64 (VICE: all 64 KiB), Atari ST (Hatari: the first MiB of ST RAM, kept
+big-endian) and "DOS PC" (DOSBox: the first MiB, by linear address). A mirror address an emulator shows (N64
+`0xA0...`, Dreamcast `0x8C...`, Saturn and 32X `0x26...`, PSP `0x48...`) is taken as the RAM it mirrors.
 Wolf CE checks that the whole range is mapped in the emulator. When the scan
 finds the value more than once (DeSmuME keeps a second copy of the RAM that
 the game never reads), place by one hit, change the value in the window and see
 whether the game shows it; if not, place by the next hit. Checked on
-standalone snes9x, DeSmuME and DOSBox with the test programs below.
+standalone snes9x, DeSmuME, DOSBox, VICE (`x64sc`, a C64 program it starts
+by itself) and Hatari (an Atari ST program run without a TOS ROM) with the
+test programs below.
 
 ## Other emulators
 
@@ -353,7 +386,7 @@ in online games.
 its cores and standalone emulators (`test/emulators/Containerfile`; nothing is
 installed on your system) and runs `test/console_ram_gate.py` there. The
 programs it runs are written by `test/emulator_roms.py`: a few dozen bytes of
-SNES, N64, Mega Drive, Master System, NES, GBA, Game Boy, PC Engine, DS, PSP, Dreamcast and DOS code each, made for this test (no game data and
+SNES, N64, Mega Drive, Master System, NES, GBA, Game Boy, PC Engine, DS, PSP, Dreamcast, Saturn (on a CD image), 32X, Commodore 64, Atari ST and DOS code each, made for this test (no game data and
 no console maker's code). Each one stores the marker `0x5A5A1234` at the start
 of the console's work RAM, counts at +4, and keeps copying +0 to +8. The gate
 requires, per core: the RAM found by Wolf CE, the marker read by console

@@ -1384,7 +1384,7 @@ std::optional<AgentToolResult> AgentSession::callMemoryTool(Call& call) {
                                             .set("size", Value::number(static_cast<uint64_t>(ram.size))).set("source", Value::string(ram.source.substr(0, 120)))
                                             .set("big_endian", Value::boolean(ram.bigEndianConsole)));
             return ok(Value::object().set("regions", std::move(regions))
-                                     .set("next_step", Value::string("console_scan the value the user sees; the tools use the first region")));
+                                     .set("next_step", Value::string("console_scan the value the user sees (it searches the first region; console_read and console_write take an address of any region)")));
         }
         if (s.consoleRam.empty()) return fail("call console_ram first");
         const ConsoleRam& ram = s.consoleRam.front();
@@ -1420,17 +1420,18 @@ std::optional<AgentToolResult> AgentSession::callMemoryTool(Call& call) {
             for (const auto& w : *writes) {
                 Value entry = Value::object().set("address", Value::string(consoleHex(w.address))).set("value", Value::string(consoleHex(w.value)))
                                              .set("bytes", Value::number(static_cast<uint64_t>(w.size)));
-                const bool inRam = ram.hostAddress(w.address, w.size).has_value();
+                const ConsoleRam& target = consoleRamAt(s.consoleRam, w.address);   // a 32X game: its SDRAM or the 68K RAM
+                const bool inRam = target.hostAddress(w.address, w.size).has_value();
                 if (!inRam) entry.set("outside_ram", Value::boolean(true));
                 bool holds = true;
                 if (w.when) {
                     entry.set("when", Value::string(w.when->text()));
-                    const auto current = ram.readValue(*s.process, w.when->address, w.when->size);
+                    const auto current = consoleRamAt(s.consoleRam, w.when->address).readValue(*s.process, w.when->address, w.when->size);
                     holds = current && w.when->holds(*current);
                     entry.set("holds_now", Value::boolean(holds));
                 }
                 if (apply && inRam && holds) {
-                    const bool done = ram.writeValue(*s.process, w.address, w.size, w.value);
+                    const bool done = target.writeValue(*s.process, w.address, w.size, w.value);
                     entry.set("written", Value::boolean(done));
                     written += done ? 1 : 0;
                 }
@@ -1445,14 +1446,15 @@ std::optional<AgentToolResult> AgentSession::callMemoryTool(Call& call) {
         const size_t size = sizeOf(argString(args, "type"));
         if (!address) return fail("address must be a console address in hex");
         if (!size) return fail("type must be u8, u16, u32 or u64");
-        const uint64_t at = canonicalConsoleAddress(ram.console, *address);
+        const ConsoleRam& here = consoleRamAt(s.consoleRam, *address);   // a 32X game: its SDRAM or the 68K RAM
+        const uint64_t at = canonicalConsoleAddress(here.console, *address);
         if (name == "console_write") {
             if (!s.options.allowWrites) return fail("writes are disabled; the user must start the server with --allow-writes");
             const auto query = parseConsoleScanQuery(argString(args, "type").empty() ? "u16" : argString(args, "type"), argString(args, "value"));
             if (!query) return fail(query.error());
-            if (!ram.writeValue(*s.process, at, size, query->value)) return fail("cannot write " + consoleHex(at) + ": outside the console's RAM, or not aligned");
+            if (!here.writeValue(*s.process, at, size, query->value)) return fail("cannot write " + consoleHex(at) + ": outside the console's RAM, or not aligned");
         }
-        const auto value = ram.readValue(*s.process, at, size);
+        const auto value = here.readValue(*s.process, at, size);
         if (!value) return fail("cannot read " + consoleHex(at) + ": outside the console's RAM, or not aligned");
         return ok(Value::object().set("address", Value::string(consoleHex(at))).set("value", Value::number(static_cast<uint64_t>(*value)))
                                  .set("hex", Value::string(consoleHex(*value))));

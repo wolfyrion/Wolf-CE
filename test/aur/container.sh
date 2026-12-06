@@ -9,7 +9,18 @@ pacman -Syu --noconfirm --needed qt6-base capstone elfutils openssl zlib hicolor
 useradd -m builder
 cp -a /aur /home/builder/aur && chown -R builder /home/builder/aur
 B=/home/builder/aur/wolf-ce-bin
-cp /test/wolf-ce-$V-1-x86_64.pkg.tar.zst $B/ && chown builder $B/*.zst
+cp /test/wolf-ce-$V-1-x86_64.pkg.tar.zst* $B/ && chown builder $B/wolf-ce-$V-1-x86_64.pkg.tar.zst*
+step "wolf-ce-bin: a checksum file without the publisher's signature is refused"
+P=wolf-ce-$V-1-x86_64.pkg.tar.zst
+# A local source keeps its own name, so the signature is put under the name
+# the PKGBUILD saves the downloaded one as.
+mv $B/$P.sha256.sig $B/$P.sha256.ed25519
+cp $B/$P.sha256.ed25519 /tmp/good.sig
+sed -i '1s/^0/X/;1s/^[^X]/0/;1s/^X/1/' $B/$P.sha256.ed25519   # its first digit changed
+if su builder -c "cd $B && WOLFCE_RELEASE_FILE=$P makepkg -f >/tmp/bad-sig.log 2>&1"; then echo "a bad signature was taken"; exit 1; fi
+grep -q "publisher's signature" /tmp/bad-sig.log || { tail -20 /tmp/bad-sig.log; exit 1; }
+echo "refused: OK"
+cp /tmp/good.sig $B/$P.sha256.ed25519 && chown builder $B/$P.sha256.ed25519
 step "wolf-ce-bin: makepkg"
 su builder -c "cd $B && WOLFCE_RELEASE_FILE=wolf-ce-$V-1-x86_64.pkg.tar.zst makepkg -f >/dev/null"
 step "install"

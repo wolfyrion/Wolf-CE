@@ -24,12 +24,14 @@ std::optional<CapstoneCpu> capstoneCpu(const ConsoleRam& ram, bool thumb) {
     if (c == "Game Boy Advance" || c == "Nintendo DS")
         return thumb ? CapstoneCpu{CS_ARCH_ARM, cs_mode(CS_MODE_THUMB), "Thumb"} : CapstoneCpu{CS_ARCH_ARM, cs_mode(CS_MODE_ARM), "ARM"};
     if (c == "DOS PC") return CapstoneCpu{CS_ARCH_X86, cs_mode(CS_MODE_16), "x86 (16-bit)"};
-    if (c == "Mega Drive") return CapstoneCpu{CS_ARCH_M68K, cs_mode(CS_MODE_M68K_000 | CS_MODE_BIG_ENDIAN), "68000"};
+    if (c == "Mega Drive" || c == "Atari ST") return CapstoneCpu{CS_ARCH_M68K, cs_mode(CS_MODE_M68K_000 | CS_MODE_BIG_ENDIAN), "68000"};
 #if CS_API_MAJOR >= 5
     if (c == "Dreamcast") return CapstoneCpu{CS_ARCH_SH, cs_mode(CS_MODE_SH4 | CS_MODE_LITTLE_ENDIAN), "SH-4"};
+    if (c == "Sega Saturn" || c == "Sega 32X") return CapstoneCpu{CS_ARCH_SH, cs_mode(CS_MODE_SH2 | CS_MODE_BIG_ENDIAN), "SH-2 (big-endian)"};
     if (c == "SNES") return CapstoneCpu{CS_ARCH_MOS65XX, cs_mode(CS_MODE_MOS65XX_65816), "65816 (8-bit A and index)"};
     if (c == "PC Engine") return CapstoneCpu{CS_ARCH_MOS65XX, cs_mode(CS_MODE_MOS65XX_65C02), "65C02 (HuC6280)"};
     if (c == "NES") return CapstoneCpu{CS_ARCH_MOS65XX, cs_mode(CS_MODE_MOS65XX_6502), "6502"};
+    if (c == "Commodore 64") return CapstoneCpu{CS_ARCH_MOS65XX, cs_mode(CS_MODE_MOS65XX_6502), "6510"};
 #endif
     return std::nullopt;
 }

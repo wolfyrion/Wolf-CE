@@ -376,6 +376,33 @@ Result dreamcast(std::string_view code) {
     return std::unexpected("a CodeBreaker code type other than 00, 01, 02 (writes) and 0D (condition)");
 }
 
+// Sega Saturn, Pro Action Replay: 1AAAAAAA VVVV writes 16 bits, 3AAAAAAA
+// 00VV 8 bits, DAAAAAAA VVVV holds the next code until 16 bits there equal
+// VVVV. The address is the console's (high work RAM from 0x06000000).
+Result saturn(std::string_view code) {
+    std::string digits;
+    bool hex = true;
+    for (char c : code) {
+        if (std::isspace(static_cast<unsigned char>(c))) continue;
+        if (!std::isxdigit(static_cast<unsigned char>(c))) hex = false;
+        digits += c;
+    }
+    const uint64_t a = hex && digits.size() == 12 ? hexValue(std::string_view(digits).substr(0, 8)) : 0;
+    const uint64_t b = hex && digits.size() == 12 ? hexValue(std::string_view(digits).substr(8, 4)) : 0;
+    if (!hex || digits.size() != 12) {
+        auto p = plain(code);
+        if (!p) return std::unexpected("expected a Pro Action Replay code, TAAAAAAA VVVV");
+        return std::vector<ConsoleCheatWrite>{*p};
+    }
+    const unsigned type = static_cast<unsigned>(a >> 28);
+    const uint64_t address = a & 0x0FFFFFFF;
+    if (type == 0x1) return one(address, 2, b);
+    if (type == 0x3) return one(address, 1, b & 0xFF);
+    if (type == 0xD) return condition(address, 2, b, kEqual);
+    if (type == 0xF) return std::unexpected("a master code (F): it starts the cartridge's handler, nothing to write");
+    return std::unexpected("a Pro Action Replay code type other than 1, 3 (writes) and D (condition)");
+}
+
 // A repeat code by itself (GameShark 50): a write of size 0 without a
 // condition that carries the count in `address` and the two steps in `value`
 // (address step << 32 | value step) for the code after it.
@@ -408,6 +435,48 @@ std::expected<ConsoleCheatWrite, std::string> plain(std::string_view code) {
     if (!allHex(address) || !allHex(value) || address.size() > 16 || value.size() > 8) return std::unexpected("expected hex ADDRESS:VALUE");
     const unsigned size = value.size() <= 2 ? 1 : value.size() <= 4 ? 2 : 4;
     return ConsoleCheatWrite{hexValue(address), size, hexValue(value), {}};
+}
+
+// Commodore 64: POKE address,value as in BASIC (decimal, or hex after $),
+// several joined with ':' ("POKE 53280,0:POKE 53281,0"). Values are bytes.
+Result commodore64(std::string_view code) {
+    std::vector<ConsoleCheatWrite> writes;
+    const std::string all = trim(code);
+    if (lower(all).rfind("poke", 0) != 0) {
+        auto p = plain(all);   // ADDRESS:VALUE in hex, as RetroArch's .cht writes it
+        if (!p) return std::unexpected("expected POKE address,value");
+        if (p->address > 0xFFFF || p->value > 0xFF) return std::unexpected("not a Commodore 64 RAM byte");
+        return one(p->address, 1, p->value);
+    }
+    size_t start = 0;
+    while (start <= all.size()) {
+        size_t end = all.find(':', start);
+        if (end == std::string::npos) end = all.size();
+        std::string part = trim(std::string_view(all).substr(start, end - start));
+        start = end + 1;
+        if (part.empty()) continue;
+        if (lower(part).rfind("poke", 0) != 0) return std::unexpected("expected POKE address,value after ':'");
+        part = trim(std::string_view(part).substr(4));
+        const size_t comma = part.find(',');
+        if (comma == std::string::npos) return std::unexpected("expected POKE address,value");
+        auto number = [](std::string text, uint64_t& out) {
+            text = trim(text);
+            if (text.empty() || text.size() > 6) return false;
+            if (text[0] == '$') return text.size() > 1 && allHex(text.substr(1)) && (out = hexValue(text.substr(1)), true);
+            if (!std::all_of(text.begin(), text.end(), [](char ch) { return ch >= '0' && ch <= '9'; })) return false;
+            out = std::stoull(text);
+            return true;
+        };
+        uint64_t address = 0, value = 0;
+        if (!number(part.substr(0, comma), address) || !number(part.substr(comma + 1), value))
+            return std::unexpected("expected POKE address,value (decimal, or hex after $)");
+        if (address > 0xFFFF) return std::unexpected("a POKE address is 0 to 65535");
+        if (value > 0xFF) return std::unexpected("a POKE value is 0 to 255");
+        writes.push_back({address, 1, value, {}});
+        if (writes.size() > 256) return std::unexpected("too many POKEs in one code");
+    }
+    if (writes.empty()) return std::unexpected("expected POKE address,value");
+    return writes;
 }
 
 Result gameGenie() {
@@ -622,7 +691,7 @@ std::expected<std::vector<ConsoleCheatWrite>, std::string> parseConsoleCheat(std
                  : console == "Master System" || console == "Game Gear" ? masterSystem(part)
                  : console == "SNES"             ? snes(part)
                  : console == "Nintendo 64"      ? n64(part)
-                 : console == "Mega Drive"       ? megaDrive(part)
+                 : console == "Mega Drive" || console == "Sega 32X" ? megaDrive(part)   // a 32X game's codes are the Mega Drive's
                  : console == "NES"              ? nes(part)
                  : console == "Game Boy"         ? gameBoy(part)
                  : console == "Game Boy Advance" ? gba(part)
@@ -631,6 +700,8 @@ std::expected<std::vector<ConsoleCheatWrite>, std::string> parseConsoleCheat(std
                  : console == "PlayStation 2"    ? playStation2(part)
                  : console == "GameCube / Wii"   ? gecko(part)
                  : console == "Dreamcast"        ? dreamcast(part)
+                 : console == "Sega Saturn"      ? saturn(part)
+                 : console == "Commodore 64"     ? commodore64(part)
                  : [&]() -> Result {
                        auto p = plain(part);
                        if (!p) return std::unexpected(p.error());

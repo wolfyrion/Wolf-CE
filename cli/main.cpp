@@ -3149,13 +3149,14 @@ static int cmd_console_ram(int argc, char** argv) {
             auto writes = ce::parseConsoleCheat(ram.console, code);
             if (!writes) { printf("%s: %s\n", description.empty() ? code.c_str() : description.c_str(), writes.error().c_str()); ++failed; continue; }
             for (const auto& w : *writes) {
+                const auto& target = ce::consoleRamAt(*regions, w.address);   // a 32X game: its SDRAM or the 68K RAM
                 // A conditional code: applied once here, so only when its condition holds right now.
                 if (w.when) {
                     const std::string cond = w.when->text();
                     if (what != "cheat") {
                         printf("%s%swhen %s: ", description.c_str(), description.empty() ? "" : ": ", cond.c_str());
                     } else {
-                        const auto current = ram.readValue(proc, w.when->address, w.when->size);
+                        const auto current = ce::consoleRamAt(*regions, w.when->address).readValue(proc, w.when->address, w.when->size);
                         if (!current) { fprintf(stderr, "console-ram: reading 0x%llx failed\n", (unsigned long long)w.when->address); return 2; }
                         if (!w.when->holds(*current)) {
                             printf("0x%llx not written: %s does not hold now (it is 0x%llx)\n", (unsigned long long)w.address,
@@ -3164,7 +3165,7 @@ static int cmd_console_ram(int argc, char** argv) {
                         }
                     }
                 }
-                if (what == "cheat" && !ram.writeValue(proc, w.address, w.size, w.value)) {
+                if (what == "cheat" && !target.writeValue(proc, w.address, w.size, w.value)) {
                     fprintf(stderr, "console-ram: writing 0x%llx failed\n", (unsigned long long)w.address);
                     return 2;
                 }
@@ -3196,7 +3197,7 @@ static int cmd_console_ram(int argc, char** argv) {
         const std::string type = argc > 6 ? argv[6] : "u32";
         const size_t length = type == "u8" ? 1 : type == "u16" ? 2 : type == "u32" ? 4 : 0;
         if (!length) { fprintf(stderr, "console-ram: type is u8, u16 or u32\n"); return 1; }
-        auto trace = ce::os::traceConsoleWriter(proc, regions->front(), address, length, steps);
+        auto trace = ce::os::traceConsoleWriter(proc, ce::consoleRamAt(*regions, address), address, length, steps);
         if (!trace) { fprintf(stderr, "console-ram: %s\n", trace.error().c_str()); return 2; }
         printf("writer 0x%lx  %s (%llu hits in a second)\n", (unsigned long)trace->writer.instructionAddress,
                trace->writer.instructionText.c_str(), (unsigned long long)trace->writer.hitCount);
@@ -3214,7 +3215,7 @@ static int cmd_console_ram(int argc, char** argv) {
         const size_t length = type == "u8" ? 1 : type == "u16" ? 2 : type == "u32" ? 4 : 0;
         const bool accesses = argc > 7 && !strcmp(argv[7], "access");
         if (!length) { fprintf(stderr, "console-ram: type is u8, u16 or u32\n"); return 1; }
-        auto writers = ce::os::findConsoleWriters(proc, regions->front(), address, length, seconds, accesses);
+        auto writers = ce::os::findConsoleWriters(proc, ce::consoleRamAt(*regions, address), address, length, seconds, accesses);
         if (!writers) { fprintf(stderr, "console-ram: %s\n", writers.error().c_str()); return 2; }
         for (const auto& w : *writers)
             printf("%8llu  0x%lx  %s\n", (unsigned long long)w.hitCount, (unsigned long)w.instructionAddress, w.instructionText.c_str());
@@ -3224,8 +3225,8 @@ static int cmd_console_ram(int argc, char** argv) {
     if ((what == "disasm" && argc >= 5) || (what == "asm" && argc >= 6)) {
         // disasm <addr> [count] [thumb] / asm <addr> "<instructions>" [thumb]:
         // the console's own code, in its CPU.
-        const auto& ram = regions->front();
         const uint64_t address = std::strtoull(argv[4], nullptr, 0);
+        const auto& ram = ce::consoleRamAt(*regions, address);
         const bool thumb = !strcmp(argv[argc - 1], "thumb");
         if (what == "asm") {
             auto bytes = ce::assembleConsole(proc, ram, address, argv[5], thumb);
@@ -3251,7 +3252,7 @@ static int cmd_console_ram(int argc, char** argv) {
         const uint64_t target = std::strtoull(argv[4], nullptr, 0);
         const unsigned depth = argc > 5 ? static_cast<unsigned>(std::strtoul(argv[5], nullptr, 0)) : 2;
         const uint64_t maxOffset = argc > 6 ? std::strtoull(argv[6], nullptr, 0) : 0x1000;
-        const auto& ram = regions->front();
+        const auto& ram = ce::consoleRamAt(*regions, target);
         if (!ram.containsConsole(target, 1) || !depth || depth > 4) {
             fprintf(stderr, "console-ram: the address must be in the console RAM, the depth 1 to 4\n");
             return 1;

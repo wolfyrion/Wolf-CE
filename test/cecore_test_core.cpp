@@ -2330,6 +2330,22 @@ void test_console_ram_layout() {
               !ce::placeConsoleRam(self, "Atari Jaguar", 0, reinterpret_cast<uintptr_t>(snesRam)) &&
               !ce::placeConsoleRam(self, "SNES", 0x7E0000, 0x1000), "placement outside, unknown console or unmapped refused");
         check(ce::knownConsoleLayouts().size() >= 12, "known console layouts");
+        // An Amiga's chip RAM, kept in the Amiga's (big-endian) byte order as UAE keeps it.
+        static uint8_t chip[512u << 10];
+        const uint8_t marker[] = {0x5A, 0x5A, 0x12, 0x34};
+        std::memcpy(&chip[0x60000], marker, 4);
+        auto amiga = ce::placeConsoleRam(self, "Amiga", 0x60000, reinterpret_cast<uintptr_t>(&chip[0x60000]));
+        check(amiga && amiga->hostBase == reinterpret_cast<uintptr_t>(chip) && amiga->size == (512u << 10) &&
+                  amiga->readValue(self, 0x60000, 4) == std::optional<uint64_t>(0x5A5A1234) &&
+                  ce::consolePointerSize(*amiga) == 4 && !ce::placeConsoleRam(self, "Amiga", 0x80000, reinterpret_cast<uintptr_t>(chip)),
+              "placed Amiga chip RAM (big-endian, 512 KiB)");
+        // The Atari 2600's 128 bytes at 0x80: its pointers are 16 bits.
+        static uint8_t riot[0x80];
+        riot[0x10] = 0x42;
+        auto vcs = ce::placeConsoleRam(self, "Atari 2600", 0x90, reinterpret_cast<uintptr_t>(&riot[0x10]));
+        check(vcs && vcs->hostBase == reinterpret_cast<uintptr_t>(riot) && vcs->readValue(self, 0x90, 1) == std::optional<uint64_t>(0x42) &&
+                  ce::consolePointerSize(*vcs) == 2,
+              "placed Atari 2600 RAM (Stella), 16-bit pointers");
     }
     {
         // Scans of every value type in the console's byte order: N64 RDRAM
@@ -5366,7 +5382,8 @@ void test_unity_player_classes() {
             "CS::PlayerIns", "CS::PlayerGameData", "FromNet::FNPlayer", "hkbCharacterData", "idPlayer", "idPlayerProfile",
             "CR4Player", "CPlayer", "PlayerCharacter", "PlayerRegionState", "MoviePlayer", ".?AV?$Foo@VPlayer@@@@",
             "std::vector<Player>", "Frpg2RequestMessage::PlayerStatus", "CS::ChrIns", "UIPlayerHpGauge", "CriMvEasyPlayer",
-            "PlayerPuppet", "PlayerClimbInfo", "IsPlayerMovingPrereqState"};
+            "PlayerPuppet", "PlayerClimbInfo", "IsPlayerMovingPrereqState", "icu_64::CharacterIterator",
+            "icu_64::StringCharacterIterator", "CharacterIterator"};
         std::vector<std::string> ranked;
         for (size_t index : ce::likelyCppPlayerClasses(cpp, 20)) ranked.push_back(cpp[index]);
         auto at = [&](const char* name) { auto it = std::find(ranked.begin(), ranked.end(), name); return it == ranked.end() ? 99 : int(it - ranked.begin()); };
@@ -5376,7 +5393,10 @@ void test_unity_player_classes() {
                            at("PlayerPuppet") < at("PlayerClimbInfo") && at("PlayerPuppet") < at("IsPlayerMovingPrereqState") &&
                            at("FromNet::FNPlayer") == 99 && at("hkbCharacterData") == 99 && at(".?AV?$Foo@VPlayer@@@@") == 99 &&
                            at("std::vector<Player>") == 99 && at("Frpg2RequestMessage::PlayerStatus") == 99 &&
-                           at("UIPlayerHpGauge") == 99 && at("CriMvEasyPlayer") == 99 && at("CS::ChrIns") == 99;
+                           at("UIPlayerHpGauge") == 99 && at("CriMvEasyPlayer") == 99 && at("CS::ChrIns") == 99 &&
+                           // Clair Obscur: ICU's text iterators are not characters.
+                           at("icu_64::CharacterIterator") == 99 && at("icu_64::StringCharacterIterator") == 99 &&
+                           at("CharacterIterator") == 99;
         printf("  C++ names: PlayerIns, idPlayer, CR4Player and PlayerCharacter, without middleware and network classes: %s\n", cppOk ? "OK" : "FAILED");
         if (!cppOk) for (const auto& name : ranked) printf("    %d %s\n", ce::cppPlayerClassScore(name), name.c_str());
     }

@@ -41,6 +41,7 @@ that someone sends, and the ELF files of a game, must never crash Wolf CE.
 | `fuzz_mono_dump` | The Mono agent's answer: IMG, CLS and FLD lines |
 | `fuzz_dac_reply` | The .NET helper's lines (it runs the game's own libmscordaccore.so): READ requests, OK JSON, ERR |
 | `fuzz_il2cpp_metadata` | A Unity game's global-metadata.dat: string pools, type, field, method and image tables |
+| `fuzz_dotnet_metadata` | A .NET game's assembly (Assembly-CSharp.dll, a MonoGame or FNA program): the PE and CLI headers, the metadata tables and each field's type signature |
 | `fuzz_il2cpp_binary` | A Unity game's GameAssembly (ELF or PE) with its metadata: field offsets and methods resolved |
 | `fuzz_pe` | Windows executables and DLLs: headers, exports, imports and base relocations |
 | `fuzz_console_query` | console RAM scan values for every type and console pointer paths, which must format and parse back unchanged |

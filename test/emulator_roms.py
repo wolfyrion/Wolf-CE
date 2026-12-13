@@ -379,6 +379,66 @@ def atari_st():
     return header + code + bytes(4)
 
 
+def amiga():
+    """Amiga, a floppy image whose boot block FS-UAE's built-in AROS ROM
+    runs (no Kickstart file needed). It turns interrupts and DMA off, so
+    nothing else touches chip RAM, and keeps the marker at $60000, which UAE
+    stores big-endian. The disk holds an empty volume, so the ROM takes it
+    as a DOS disk."""
+    code = bytes.fromhex(
+        "33FC 7FFF 00DF F09A"   # move.w #$7FFF,$DFF09A (interrupts off)
+        " 33FC 7FFF 00DF F096"  # move.w #$7FFF,$DFF096 (DMA off)
+        " 41F9 0006 0000"       # lea $60000,a0
+        " 20BC 5A5A 1234"       # move.l #$5A5A1234,(a0)
+        " 52A8 0004"            # loop: addq.l #1,4(a0)
+        " 2150 0008"            # move.l (a0),8(a0)
+        " 60F6".replace(" ", ""))   # bra.s loop
+    disk = bytearray(80 * 2 * 11 * 512)   # a double-density disk, 880 KiB
+    disk[0:4] = b"DOS\0"
+    disk[8:12] = struct.pack(">I", 880)   # the root block
+    disk[12:12 + len(code)] = code
+    total = 0
+    for i in range(0, 1024, 4):   # the boot block's checksum: a sum with the carry added back, inverted
+        total += struct.unpack(">I", disk[i:i + 4])[0]
+        if total > 0xFFFFFFFF:
+            total = (total & 0xFFFFFFFF) + 1
+    disk[4:8] = struct.pack(">I", ~total & 0xFFFFFFFF)
+
+    def put(number, longs):   # a block whose longs sum to 0 with its checksum
+        disk[number * 512:(number + 1) * 512] = b"".join(struct.pack(">I", v & 0xFFFFFFFF) for v in longs)
+    root = [0] * 128   # the root block (OFS) at 880, its bitmap at 881, every other block free
+    root[0], root[3], root[78], root[79], root[127] = 2, 72, 0xFFFFFFFF, 881, 1
+    name = b"\x06WOLFCE"
+    raw = b"".join(struct.pack(">I", v) for v in root)
+    root = list(struct.unpack(">128I", raw[:0x1B0] + name + raw[0x1B0 + len(name):]))
+    root[5] = -sum(root)
+    put(880, root)
+    bitmap = [0] * 128
+    for number in range(2, 1760):
+        if number not in (880, 881):
+            bitmap[1 + (number - 2) // 32] |= 1 << ((number - 2) % 32)
+    bitmap[0] = -sum(bitmap)
+    put(881, bitmap)
+    return bytes(disk)
+
+
+def atari2600():
+    """Atari 2600, a 4 KiB cartridge for Stella. 6507 code in ROM keeps the
+    marker in the first four of the console's 128 bytes of RAM ($80)."""
+    code = bytes([
+        0x78, 0xD8, 0xA2, 0xFF, 0x9A,                # sei : cld : ldx #$ff : txs
+        0xA9, 0x34, 0x85, 0x80, 0xA9, 0x12, 0x85, 0x81,   # lda #$34 : sta $80 : lda #$12 : sta $81
+        0xA9, 0x5A, 0x85, 0x82, 0x85, 0x83,          # lda #$5a : sta $82 : sta $83
+        0xE6, 0x84, 0xD0, 0x02, 0xE6, 0x85,          # loop: inc $84 : bne +2 : inc $85
+        0xA5, 0x80, 0x85, 0x88, 0xA5, 0x81, 0x85, 0x89,   # copy $80..$83 to $88..
+        0xA5, 0x82, 0x85, 0x8A, 0xA5, 0x83, 0x85, 0x8B,
+        0x4C, 0x13, 0xF0])                           # jmp loop ($f013)
+    assert code[0x13] == 0xE6   # the loop starts at $F000 + $13
+    rom = bytearray(code + bytes(4096 - len(code)))
+    rom[0xFFC:0x1000] = bytes([0x00, 0xF0, 0x00, 0xF0])   # reset and break vectors: $F000
+    return bytes(rom)
+
+
 def saturn():
     """Sega Saturn, a CD image (Yabause and Kronos boot it with their own BIOS
     stand-in): IP.BIN in the first 16 sectors and one file in an ISO 9660
@@ -448,7 +508,8 @@ PROGRAMS = {"wolfce-gc.dol": gamecube,
             "wolfce.sfc": snes, "wolfce.z64": n64, "wolfce.md": mega_drive, "wolfce.nes": nes,
             "wolfce.gba": gba, "wolfce.gb": game_boy, "wolfce.pce": pc_engine, "wolfce.nds": nintendo_ds,
             "wolfce.elf": psp, "wolfce-ps2.elf": playstation2, "wolfce-dc.elf": dreamcast, "wolfce.com": dos, "wolfce.sms": master_system,
-            "wolfce-saturn.iso": saturn, "wolfce.32x": sega_32x, "wolfce.prg": commodore64, "WOLFST.TOS": atari_st}
+            "wolfce-saturn.iso": saturn, "wolfce.32x": sega_32x, "wolfce.prg": commodore64, "WOLFST.TOS": atari_st,
+            "wolfce.adf": amiga, "wolfce.a26": atari2600}
 
 if __name__ == "__main__":
     folder = pathlib.Path(sys.argv[1])

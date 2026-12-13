@@ -506,6 +506,46 @@ std::string unrealVersionInProgramText(const std::string& path, uint64_t maxByte
                 }
             }
         }
+        // The engine version as FEngineVersion writes it, a string of its own
+        // ("4.11.1-0+UE4" in Days Gone, whose build name is the studio's):
+        // major.minor.patch-changelist, then "+" and the branch.
+        for (const char major : {'4', '5'}) {
+            for (const bool isWide : {false, true}) {
+                const size_t unit = isWide ? 2 : 1;
+                std::string needle = std::string("+UE") + major;
+                if (isWide) needle = wide(needle);
+                for (size_t at = view.find(needle); at != std::string_view::npos; at = view.find(needle, at + 1)) {
+                    // The branch ends the string (NUL), or "+Release-" follows.
+                    const size_t after = at + needle.size();
+                    if (after + unit > have || (view[after] != '\0' && view[after] != '+')) continue;
+                    // Back over the "+" of an empty branch prefix ("+++UE5"),
+                    // then over the version text to the NUL before it.
+                    size_t from = at;
+                    for (int plus = 0; plus < 2 && from >= unit && view[from - unit] == '+' &&
+                                       (!isWide || view[from - unit + 1] == '\0'); ++plus)
+                        from -= unit;
+                    std::string text;
+                    while (from >= unit && text.size() < 24) {
+                        const char c = view[from - unit];
+                        if (isWide && view[from - unit + 1] != '\0') break;
+                        if (!std::isdigit(static_cast<unsigned char>(c)) && c != '.' && c != '-') break;
+                        text.insert(text.begin(), c);
+                        from -= unit;
+                    }
+                    if (from < unit || view[from - unit] != '\0' || (isWide && view[from - 1] != '\0')) continue;
+                    // major.minor.patch-changelist, the major the branch's.
+                    const size_t dot1 = text.find('.'), dot2 = text.find('.', dot1 + 1), dash = text.find('-');
+                    if (dot1 != 1 || text[0] != major || dot2 == std::string::npos || dash == std::string::npos ||
+                        !(dot1 + 1 < dot2 && dot2 - dot1 <= 3 && dot2 + 1 < dash && dash + 1 < text.size()) ||
+                        text.find_first_not_of("0123456789", dash + 1) != std::string::npos ||
+                        text.find_first_not_of("0123456789", dot2 + 1) != dash)
+                        continue;
+                    const int minor = std::stoi(text.substr(dot1 + 1, dot2 - dot1 - 1));
+                    if ((major == '4' && minor <= 27) || (major == '5' && minor <= 9))
+                        return std::string("Unreal Engine ") + major + "." + std::to_string(minor);
+                }
+            }
+        }
         const size_t carry = std::min(kOverlap, have);
         std::memmove(block.data(), block.data() + have - carry, carry);
         kept = carry;

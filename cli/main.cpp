@@ -42,6 +42,7 @@
 #include <utility>
 #include <functional>
 #include "analysis/il2cpp_metadata.hpp"
+#include "analysis/dotnet_metadata.hpp"
 #include "analysis/pe_exports.hpp"
 #include "analysis/re_engine.hpp"
 #include "platform/linux/jvm_attach.hpp"
@@ -321,6 +322,11 @@ static void usage() {
         "  pe-classes <file> [text] [--limit N]  The C++ classes of a program from the RTTI in its\n"
         "                                file (Windows .exe or .dll, Linux program or .so):\n"
         "                                the game need not run\n"
+        "  dotnet-classes <assembly or game folder> [text] [--limit N] [--fields]\n"
+        "                                The classes of a .NET game from its files (a Unity Mono\n"
+        "                                game's Assembly-CSharp.dll, MonoGame, FNA, XNA): names,\n"
+        "                                base classes and fields with their types; the game need\n"
+        "                                not run\n"
         "  redscripts <final.redscripts> [text] [--class Name]  The classes of a REDengine 4 game\n"
         "  red4 <pid> --class <Name> [--own] [--objects]  Where a class's fields sit in a running REDengine 4 game\n"
         "                                (Cyberpunk 2077) from its script bundle: names, base\n"
@@ -3617,6 +3623,74 @@ static int cmd_pe_classes(int argc, char** argv) {
     return ordered.empty() ? 1 : 0;
 }
 
+// wolfce-cli dotnet-classes <assembly or game folder> [text] [--limit N] [--fields]:
+// the classes of a .NET game from its assembly's metadata, without the game running.
+static int cmd_dotnet_classes(int argc, char** argv) {
+    if (argc < 3) { fprintf(stderr, "Usage: wolfce-cli dotnet-classes <assembly or game folder> [text] [--limit <count>] [--fields]\n"
+                                "       (Assembly-CSharp.dll of a Unity Mono game, or a MonoGame, FNA or XNA game)\n"); return 1; }
+    const char* filter = nullptr;
+    size_t limit = 0;
+    bool fields = false;
+    for (int i = 3; i < argc; ++i) {
+        if (!strcmp(argv[i], "--limit") && i + 1 < argc) limit = static_cast<size_t>(parseUInt(argv[++i], "count", 10000000));
+        else if (!strcmp(argv[i], "--fields")) fields = true;
+        else if (argv[i][0] != '-' && !filter) filter = argv[i];
+        else { fprintf(stderr, "Unknown or incomplete option: %s\n", argv[i]); return 1; }
+    }
+    const std::string path = ce::gameAssemblyInFolder(argv[2]);
+    if (path.empty()) {
+        std::error_code ec;
+        bool il2cpp = std::filesystem::exists(std::filesystem::path(argv[2]) / "GameAssembly.dll", ec);
+        fprintf(stderr, "dotnet-classes: no .NET assembly of a game in %s%s\n", argv[2],
+                il2cpp ? " (an IL2CPP game: use wolfce-cli il2cpp on its <Name>_Data/il2cpp_data/Metadata/global-metadata.dat)" : "");
+        return 2;
+    }
+    std::string error;
+    const auto assembly = ce::readDotnetAssembly(path, &error);
+    if (!assembly) { fprintf(stderr, "dotnet-classes: %s: %s\n", path.c_str(), error.c_str()); return 2; }
+    printf("%s%s%s (%s), %zu types\n", assembly->name.empty() ? path.c_str() : assembly->name.c_str(),
+           assembly->version.empty() ? "" : " ", assembly->version.c_str(), assembly->runtimeVersion.c_str(), assembly->types.size());
+    if (path != argv[2]) printf("from %s\n", path.c_str());
+    auto lower = [](std::string text) { std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return char(std::tolower(c)); }); return text; };
+    auto printType = [&](const ce::DotnetType& type, bool withFields) {
+        size_t stored = 0;
+        for (const auto& f : type.fields) stored += !f.isStatic && !f.isLiteral && !(type.isEnum && f.name == "value__");
+        printf("%s%s%s%s  (%zu instance fields%s)\n", type.isInterface ? "interface " : type.isEnum ? "enum " : type.isValueType ? "struct " : "",
+               type.fullName.c_str(), type.base.empty() || type.isEnum || type.isValueType ? "" : " : ",
+               type.isEnum || type.isValueType ? "" : type.base.c_str(), stored,
+               stored + (type.isEnum ? 1 : 0) >= type.fields.size() ? ""
+               : (", " + std::to_string(type.fields.size() - stored - (type.isEnum ? 1 : 0)) + " static or const").c_str());
+        if (!withFields) return;
+        size_t shown = 0;
+        for (const auto& f : type.fields) {
+            if (type.isEnum && f.name == "value__") continue;
+            if (++shown > 64) { printf("      ... %zu more\n", type.fields.size() - 64); break; }
+            printf("      %s%s %s\n", f.isLiteral ? "const " : f.isStatic ? "static " : "", f.type.c_str(), f.name.c_str());
+        }
+    };
+    const std::string want = filter ? lower(filter) : std::string();
+    std::vector<const ce::DotnetType*> ordered;
+    for (const auto& type : assembly->types)
+        if (want.empty() || lower(type.fullName).find(want) != std::string::npos) ordered.push_back(&type);
+    if (!want.empty())
+        std::stable_sort(ordered.begin(), ordered.end(), [](const ce::DotnetType* a, const ce::DotnetType* b) { return a->fullName.size() < b->fullName.size(); });
+    if (want.empty()) {
+        std::vector<std::string> names;
+        for (const auto& type : assembly->types) names.push_back(type.isInterface || type.isEnum ? std::string() : type.fullName);
+        const auto likely = ce::likelyPlayerClasses(names, 10);
+        if (!likely.empty()) {
+            printf("\nLikely to hold the player's state:\n");
+            for (size_t index : likely) printType(assembly->types[index], true);
+        }
+        printf("\nAll classes, in the file's order:\n");
+    }
+    const size_t most = limit ? limit : (filter ? 200 : 40);
+    const bool withFields = fields || (filter && ordered.size() <= 5);
+    for (size_t i = 0; i < ordered.size() && i < most; ++i) printType(*ordered[i], withFields);
+    if (ordered.size() > most) printf("  ... %zu more (narrow with a text, or --limit <count>)\n", ordered.size() - most);
+    return ordered.empty() ? 1 : 0;
+}
+
 static int cmd_pe_info(int argc, char** argv) {
     if (argc < 3) { fprintf(stderr, "Usage: wolfce-cli pe-info <program or DLL file> [--imports] [--exports]\n"); return 1; }
     bool listImports = false, listExports = false;
@@ -4809,6 +4883,7 @@ int main(int argc, char** argv) {
     if (!strcmp(cmd, "re-engine")) return cmd_re_engine(argc, argv);
     if (!strcmp(cmd, "pe-info")) return cmd_pe_info(argc, argv);
     if (!strcmp(cmd, "pe-classes")) return cmd_pe_classes(argc, argv);
+    if (!strcmp(cmd, "dotnet-classes")) return cmd_dotnet_classes(argc, argv);
     if (!strcmp(cmd, "redscripts")) return cmd_redscripts(argc, argv);
     if (!strcmp(cmd, "red4")) return cmd_red4(argc, argv);
     if (!strcmp(cmd, "java")) return cmd_java(argc, argv);

@@ -366,6 +366,15 @@ private:
     bool thumb_ = false;
     FlatMem flatMem_;             // cached readable-memory model for the scrollbar
     int selectedRow_ = -1;        // cursor instruction (visible-window row index)
+    // Rows as the last paint laid them out when table Lua draws pictures above
+    // or below lines (CE's OnExtraLineRender): the top of each row and, last,
+    // the bottom of the last one, and the height of each row's upper picture.
+    // Empty without pictures: every row is charH_ high.
+    std::vector<int> rowTops_;
+    std::vector<int> aboveH_;
+    int rowTopY(int row) const { return rowTops_.empty() ? row * charH_ : rowTops_[std::min<size_t>(row, rowTops_.size() - 1)]; }
+    int rowTextTopY(int row) const { return rowTopY(row) + (row >= 0 && row < (int)aboveH_.size() ? aboveH_[row] : 0); }
+    std::vector<ce::gui::LineImage> layoutLineImages();
     int selAnchorRow_ = -1;       // other end of a Shift range selection, -1 = single
     /// Selected instruction range [lo, hi] (visible-window rows), false if none.
     bool selRange(int& lo, int& hi) const {

@@ -14,12 +14,24 @@ Online games and games with anti-cheat are checked offline or not at all.
 |---|---|---|---|
 | Blasphemous | 2017.4.40 | Mono | running, under Proton (Mono classes and values) |
 | Disco Elysium | 2020.3.12 | IL2CPP, metadata 27 | running, under Proton (2026-11-29, twice): 16,187 classes read from the game, `PlayerCharacterState` found by name with XpAmount, Level, SkillPoints and Money and two live objects; the game kept running, nothing is loaded into it |
-| Skul | 2020.3.34 | Mono | not yet |
-| Insect Swarm | 2021.2.7 | Mono | not yet |
+| Skul | 2020.3.34 | Mono | files (2026-12-13): 6,329 types from `Assembly-CSharp.dll` with their fields (`Characters.Health`, `Characters.CharacterStatus`); not running |
+| Insect Swarm | 2021.2.7 | Mono | files (2026-12-13): 496 types; `GameData` first of the likely classes, with ShipLevel, WeaponLevel and the player's attributes; not running |
 | RimWorld | 2022.3.35 | Mono | running, under Proton (2026-11-29): classes by name in about a second (`Verse.Game`...), fields and live objects through the Mono helper; the game kept running |
 | Soulstone Survivors | 2022.3.62 | IL2CPP, metadata 31 | files (14,600 types); not running |
 | Hollow Knight | 6000.0.61 (Unity 6) | Mono, native Linux | running (PlayerData, health and geo read and written) |
 | Vampire Survivors | 6000.0.62 (Unity 6) | IL2CPP, metadata 31 | files (42,100 types) and running under Proton (classes, values, a hook, a call) |
+
+A Mono game's classes can also be read from its files, with the game not
+running: `wolfce-cli dotnet-classes <game folder> [text]` reads
+`<Name>_Data/Managed/Assembly-CSharp.dll` (names, base classes, fields with
+their types, and the classes likely to hold the player's state). Read that
+way on 13 December 2026: Blasphemous (3,312 types), RimWorld (16,228),
+Hollow Knight (3,425; `PlayerData` first, with health and maxHealth), Skul
+and Insect Swarm. The same reads the program of a MonoGame or FNA game:
+Stardew Valley (`Stardew Valley.dll`, 1,886 types) and TMNT: Shredder's
+Revenge (`ParisEngine.dll`, 2,863 types, `Paris.Engine.System.PlayerInfo`).
+An IL2CPP game has no such file; its classes are in `global-metadata.dat`
+(`wolfce-cli il2cpp`).
 
 Open: Unity 6 releases after 6000.0, and Skul as a Mono game under Proton.
 
@@ -33,7 +45,9 @@ and a licensee's build keeps when its strings name the studio's own stream
 (only 4.0 to 4.27 and 5.0 to 5.9 count: Days Gone's 1.36 and Stellar
 Blade's 1.5 are the games' own), and then from Unreal's build name kept as
 text in the program (`++UE4+Release-4.18`). On 4 December 2026 that named
-the engine of every Unreal game here but Days Gone.
+the engine of every Unreal game here but Days Gone; since 13 December the
+engine version string kept in the program (`4.11.1-0+UE4`, UTF-16) names
+Days Gone's too.
 
 | Game | Unreal | Checked |
 |---|---|---|
@@ -41,8 +55,8 @@ the engine of every Unreal game here but Days Gone.
 | Mortal Shell | 4.25 | running, under Proton (2026-12-04, reads only, at the main menu): 224,167 objects; `LocalPlayer.PlayerController` (+0x30) points to the live `MainMenuPC_C`, its `PlayerState` (+0x228) to the live `PlayerState`; the game kept running |
 | The King of Fighters XV | 4.26 | online game: not checked |
 | Atomic Heart | 4.27 | running, under Proton (2026-12-04, reads only): 92,364 objects, the live `LocalPlayer_0`. Started through Aurora (Cheat Happens), which the owner found makes some games crash, it ends by itself about three minutes after it starts (its own report: the game thread waited 120 s for the render thread), also once when Wolf CE never read it |
-| The First Berserker: Khazan | 4.27 | not yet |
-| Witchfire | 4.27 | not yet |
+| The First Berserker: Khazan | 4.27 | files (2026-12-13): the version from the program; not running |
+| Witchfire | 4.27 | files (2026-12-13): the version from the program; not running |
 | Hogwarts Legacy | 4.27, modified | running (425,955 objects, Actor and Character properties) |
 | Stellar Blade | 4.26, by its build name in the program (UTF-16) | not yet |
 | Lies of P | 4.27 (file version 4.27.2) | running, under Proton (2026-12-04, reads only, at the title screen): 132,174 objects; `LocalPlayer.PlayerController` (+0x30) points to the live `LPCControllerDefault`, its `PlayerState` (+0x1E8) to the live `PlayerState`; no pawn before a save is loaded; the game kept running |
@@ -52,9 +66,9 @@ the engine of every Unreal game here but Days Gone.
 | Black Myth: Wukong | 5.0 | running (200,047 objects, the player's controller and character) |
 | Lords of the Fallen | 5.1 | running offline, under Proton (2026-12-04, 2.2.14, at the main menu, reads only): GNames and GObjects found by themselves, 169,178 objects, classes with their properties; the live `AnathemaMainMenuCharacterController_BP_C`, whose `PlayerState` (+0x2A8), `Pawn` (+0x2E0) and `PlayerCameraManager` (+0x360) point to the live `LOTF2PlayerState_BP_C`, `CustomizationCharacter_C` and camera manager; the game kept running. Easy Anti-Cheat guards online play: offline only |
 | Robocop: Rogue City | 5.2 | running, under Proton (2026-11-29): 170,269 objects, engine classes with their properties, the game's own classes (`/Script/Game.LootItem`...); the game kept running. Started through Aurora (Cheat Happens) it ends within two minutes on this PC, with or without Wolf CE |
-| Clair Obscur: Expedition 33 | 5.4 (file version 5.4.4) | running, under Proton (2026-11-29): 233,135 objects, engine classes with their properties, 117 game classes under `/Script/SandFall`; the game kept running |
+| Clair Obscur: Expedition 33 | 5.4 (file version 5.4.4) | running, under Proton (2026-11-29): 233,135 objects, engine classes with their properties, 117 game classes under `/Script/SandFall`; the game kept running. Files (2026-12-08): `pe-info` names Unreal 5.4.4 and build CL-68322; `pe-classes` lists 637 C++ classes, and the hint at the player no longer shows ICU's `CharacterIterator` |
 | Greedland | 5.5 | running, under Proton (2026-11-29): tables found without addresses in about a second, 62,764 objects, engine and game classes with their properties; the game kept running |
-| Days Gone | not named in the program (its file version is the game's, 1.36) | not yet |
+| Days Gone | 4.11, by its engine version string in the program (UTF-16; its file version is the game's, 1.36) | not yet |
 
 Open: a property's value written in an Unreal 5 game of 5.1 or later (read
 on 5.1 and 5.3), and what 5.6 and 5.7 changed, for which the library has no
@@ -65,6 +79,13 @@ game.
 | Game | Godot | Checked |
 |---|---|---|
 | Until Then | 4.1.4, custom build | running, under Proton (2026-11-29): ObjectDB found, 5,291 objects, nodes by name (`Game`, `Store`, `Story`) and their GDScript variables with addresses; the game kept running |
+
+## GameMaker and RPG Maker
+
+| Game | Engine | Checked |
+|---|---|---|
+| Abathor | GameMaker, compiled to C++ (YYC), bytecode 17 | files (2026-12-13, `wolfce-cli gamemaker-data`): version 2.0.0.0, 947 objects, 69 rooms, 8,433 scripts; a compiled game keeps no variable names in `data.win`, so values are found by scanning; not running |
+| Elements of Power | RPG Maker VX Ace (`Game.rgss3a`) | files: the engine is named; its saves are Ruby data, which Wolf CE does not read (`rpgmaker-save` reads MV and MZ saves); not running |
 
 ## RE Engine
 

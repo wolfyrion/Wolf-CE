@@ -481,11 +481,12 @@ declares it (`Caption` at Control, not at Button).
 |---|---|
 | Classes in `celua.txt` with members | 123 |
 | Their own properties and methods | 1412 |
-| Present (measured 2026-12-05) | 1283 (90%) |
-| Also handled but nil on a new object (named in the bindings) | 38; 1321 (93%) with them |
+| Present (measured 2026-12-07) | 1285 (91%) |
+| Also handled but nil on a new object (named in the bindings) | 38; 1323 (93%) with them |
 | Classes this build cannot create (counted as missing) | 18 |
 
-The 18 are mostly Windows or Lazarus pieces with no counterpart here
+Every member of the classes this build creates is now present or named
+in the bindings. The 18 are mostly Windows or Lazarus pieces with no counterpart here
 (D3D hooks, ODBC, the kernel tracer, Ultimap) and objects only CE's own
 code makes (a disassembler line for a render hook, a header section).
 
@@ -506,8 +507,17 @@ Added on 2026-12-04 (classes the audit now measures):
   gained `Address`, `BytesPerLine`, `HasSelection`, `SelectionStart`,
   `SelectionStop`, `DisplayType` (dtByte, dtWord, dtDword, dtQword,
   dtSingle, dtDouble; the decimal kinds show their width in hex),
-  `OnAddressChange` and `OnByteSelect`. Still missing: the render hooks
-  (`OnExtraLineRender`) and `Osb`.
+  `OnAddressChange` and `OnByteSelect`.
+- The disassembler's `OnExtraLineRender` and `Osb` (added 2026-12-07):
+  `function(sender, address, aboveInstruction, selected)` is called twice
+  for each line in view and returns a picture (a Bitmap or Picture) and,
+  optionally, its x and y in its strip; without them the picture is
+  centred. The line moves down to make room, and clicks, the selection and
+  the jump lines follow. The sender stands for CE's DisassemblerviewLine: a
+  table with the line's `Address`, `Selected` and `Owner` (the view). A
+  hook that raises an error is reported once and dropped. `Osb` is a
+  Bitmap of the view as it is drawn now (a copy; drawing on it does not
+  change the view).
 - The hex view's `OnValueRender` and `OnCharacterRender` (added
   2026-12-05): `function(sender, address, text)` returns the text a value
   or a character shows (a non-string answer keeps it). They run for every

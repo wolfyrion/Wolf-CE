@@ -1666,12 +1666,61 @@ static void ensureViewTextHook(QWidget* pane) {
     };
     pane->setProperty("ceViewText", QVariant::fromValue(hook));
 }
+// The disassembler's OnExtraLineRender: fn(sender, address, aboveInstruction,
+// selected) returns a picture (a Bitmap or Picture) and, optionally, where in
+// its strip it goes. The sender is CE's DisassemblerviewLine: a table with
+// the line's Address, Selected and Owner (the view).
+static void ensureViewLineImageHook(QWidget* pane) {
+    if (pane->property("ceViewLineImage").isValid()) return;
+    ce::gui::ViewLineImageHook hook = [](QObject* object, uint64_t address, bool above, bool selected) -> ce::gui::LineImage {
+        auto* widget = qobject_cast<QWidget*>(object);
+        const char* refName = "ceOnExtraLineRenderRef";
+        const QVariant ref = object->property(refName);
+        if (!guiLuaState || !widget || !ref.isValid() || ce::longCallActive()) return {};
+        lua_State* L = guiLuaState;
+        const int top = lua_gettop(L);
+        lua_rawgeti(L, LUA_REGISTRYINDEX, ref.toInt());
+        lua_newtable(L);
+        lua_pushinteger(L, static_cast<lua_Integer>(address));
+        lua_setfield(L, -2, "Address");
+        lua_pushboolean(L, selected);
+        lua_setfield(L, -2, "Selected");
+        pushWidget(L, widget);
+        lua_setfield(L, -2, "Owner");
+        lua_pushliteral(L, "TDisassemblerviewLine");
+        lua_setfield(L, -2, "ClassName");
+        lua_pushinteger(L, static_cast<lua_Integer>(address));
+        lua_pushboolean(L, above);
+        lua_pushboolean(L, selected);
+        if (lua_pcall(L, 4, 3, 0) != LUA_OK) {
+            const char* err = lua_tostring(L, -1);
+            std::fprintf(stderr, "[CE Lua GUI] OnExtraLineRender error: %s\n", err ? err : "unknown error");
+            ce::reportLuaCallbackError(err ? err : "unknown error");
+            lua_settop(L, top);
+            // One report, not one a line: the hook is dropped after an error.
+            unrefCallback(ref.toInt());
+            object->setProperty(refName, QVariant());
+            return {};
+        }
+        ce::gui::LineImage line;
+        if (auto image = ce::pictureImageAt(L, top + 1)) line.image = *image;
+        if (lua_isinteger(L, top + 2)) line.x = static_cast<int>(std::clamp<lua_Integer>(lua_tointeger(L, top + 2), 0, 1 << 20));
+        if (lua_isinteger(L, top + 3)) line.y = static_cast<int>(std::clamp<lua_Integer>(lua_tointeger(L, top + 3), 0, 1 << 20));
+        lua_settop(L, top);
+        return line;
+    };
+    pane->setProperty("ceViewLineImage", QVariant::fromValue(hook));
+}
+static bool isLineImageHook(QWidget* w, const char* key) {
+    return w->inherits("ce::gui::DisasmView") && !strcmp(key, "OnExtraLineRender");
+}
+
 static bool isTextHook(QWidget* w, const char* key) {
     return w->inherits("ce::gui::HexView") && (!strcmp(key, "OnValueRender") || !strcmp(key, "OnCharacterRender"));
 }
 
 static bool isViewEvent(QWidget* w, const char* key) {
-    if (isTextHook(w, key)) return true;
+    if (isTextHook(w, key) || isLineImageHook(w, key)) return true;
     if (w->inherits("ce::gui::HexView")) return !strcmp(key, "OnAddressChange") || !strcmp(key, "OnByteSelect");
     return !strcmp(key, "OnSelectionChange");
 }
@@ -1761,6 +1810,17 @@ static int memoryViewerIndex(lua_State* L, QWidget* w, const char* key) {
         lua_pushstring(L, w->inherits("ce::gui::HexView") ? "THexView" : "TDisassemblerview");
         return 1;
     }
+    if (!strcmp(key, "Osb") && w->inherits("ce::gui::DisasmView")) {
+        // CE's Osb: the view's picture, a Bitmap as the view is drawn now.
+        QWidget* view = static_cast<QAbstractScrollArea*>(w)->viewport();
+        lua_getglobal(L, "createBitmap");
+        lua_pushinteger(L, std::max(1, view->width()));
+        lua_pushinteger(L, std::max(1, view->height()));
+        lua_call(L, 2, 1);
+        if (auto image = ce::pictureImageAt(L, -1))
+            *image = view->grab().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        return 1;
+    }
     if (!strcmp(key, "History") && w->inherits("ce::gui::HexView")) {
         QWidget* viewer = w->window();
         if (isMemoryViewer(viewer)) pushViewerHistory(L, viewer); else lua_pushnil(L);
@@ -1792,7 +1852,9 @@ static bool memoryViewerNewIndex(lua_State* L, QWidget* w, const char* key) {
         if (lua_isnil(L, 3)) { w->setProperty(name.constData(), QVariant()); w->update(); return true; }
         luaL_checktype(L, 3, LUA_TFUNCTION);
         w->setProperty(name.constData(), storeCallback(L, 3));
-        if (isTextHook(w, key)) ensureViewTextHook(w); else ensureViewEventHook(w);
+        if (isTextHook(w, key)) ensureViewTextHook(w);
+        else if (isLineImageHook(w, key)) ensureViewLineImageHook(w);
+        else ensureViewEventHook(w);
         w->update();
         return true;
     }

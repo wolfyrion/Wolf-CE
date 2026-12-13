@@ -100,7 +100,8 @@ std::string unrealVersionOf(const std::vector<std::pair<std::string, std::string
 std::string unrealVersionOfProgram(const PEVersionInfo& info);
 /// "Unreal Engine 4.18" from the build name Unreal keeps in a program as
 /// text ("++UE4+Release-4.18", ASCII or UTF-16), for a game whose version
-/// resource names only itself (Ace Combat 7, Stellar Blade). Reads the file
+/// resource names only itself (Ace Combat 7, Stellar Blade), or from the
+/// engine version string ("4.11.1-0+UE4": Days Gone). Reads the file
 /// in blocks; "" for a file over `maxBytes` or without that text.
 std::string unrealVersionInProgramText(const std::string& path, uint64_t maxBytes = uint64_t(1) << 30);
 

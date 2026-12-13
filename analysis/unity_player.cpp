@@ -105,7 +105,9 @@ int playerClassScore(std::string_view fullName) {
                          // controller and platform profiles (InControl's NexusPlayerAndroidUnityProfile),
                          // transitions, caches and cleanup helpers
                          "android", "ios", "mac", "windows", "linux", "remote", "native", "device", "gamepad",
-                         "transition", "cleanup", "cache", "cached", "guitar", "vibration", "rumble"}))
+                         "transition", "cleanup", "cache", "cached", "guitar", "vibration", "rumble",
+                         // a walk over characters of text (CharacterIterator)
+                         "iterator", "iter"}))
             return 0;
     // Longer names are usually narrower helpers.
     score -= static_cast<int>(std::min<size_t>(own.size(), 40) / 8);
@@ -131,9 +133,12 @@ int cppPlayerClassScore(std::string_view fullName) {
     // sound and video (CRI, Wwise, FMOD, Bink), and the C++ library.
     for (const char* library : {"hk", "bhk", "std::", "boost::", "Cri", "GFx", "Scaleform::", "AK::", "Ak", "FMOD", "Bink",
                                 "physx::", "Nv", "NVSDK", "Steam", "ISteam", "google::", "Concurrency::", "Microsoft::", "Windows::",
-                                "MF", "IMF", "DL::", "DLUI", "Epic::", "EOS", "Modio::", "nlohmann::", "tbb::", "ATL::"})
+                                "MF", "IMF", "DL::", "DLUI", "Epic::", "EOS", "Modio::", "nlohmann::", "tbb::", "ATL::",
+                                // Text (ICU, in Unreal) and images (OpenEXR): icu_64::CharacterIterator
+                                "icu_", "Iex_", "Imf_", "Imath_"})
         if (fullName.starts_with(library) && fullName.size() > std::char_traits<char>::length(library) &&
             (library[std::char_traits<char>::length(library) - 1] == ':' ||
+             library[std::char_traits<char>::length(library) - 1] == '_' ||
              std::isupper(static_cast<unsigned char>(fullName[std::char_traits<char>::length(library)])) ||
              std::islower(static_cast<unsigned char>(library[0]))))
             return 0;

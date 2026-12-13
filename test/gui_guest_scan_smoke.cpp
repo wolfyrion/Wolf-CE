@@ -43,13 +43,13 @@ static QPushButton* buttonByText(QObject* parent, const QString& text) {
 // --console-trace PID ADDRESS SIZE CONSOLE [HOST]: the window's Break and
 // Trace on the emulator's writer of ADDRESS lists the steps. The RAM is found,
 // or with HOST placed as CONSOLE by the test program's marker (ADDRESS rounded
-// down to 256 bytes) being at HOST.
+// down to 128 bytes: the Atari 2600 has no more) being at HOST.
 static int consoleTraceCheck(int argc, char** argv) {
     QApplication app(argc, argv);
     ce::os::LinuxProcessHandle proc(static_cast<pid_t>(std::strtol(argv[2], nullptr, 10)));
     ce::gui::ConsoleRamDialog dialog(&proc);
     bool found = false;
-    if (argc > 6 && *argv[6]) found = dialog.place(QString::fromLatin1(argv[5]), std::strtoull(argv[3], nullptr, 0) & ~uint64_t(0xFF),
+    if (argc > 6 && *argv[6]) found = dialog.place(QString::fromLatin1(argv[5]), std::strtoull(argv[3], nullptr, 0) & ~uint64_t(0x7F),
                                                    std::strtoull(argv[6], nullptr, 0));
     else found = dialog.find();
     auto* address = dialog.findChild<QLineEdit*>("consoleAddress");

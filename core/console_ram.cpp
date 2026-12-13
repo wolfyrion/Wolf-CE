@@ -215,7 +215,7 @@ std::string consoleRamSymbol(size_t index) {
 
 unsigned consolePointerSize(const ConsoleRam& ram) {
     return ram.console == "NES" || ram.console == "SNES" || ram.console == "Game Boy" || ram.console == "PC Engine" ||
-                   ram.console == "Commodore 64"
+                   ram.console == "Commodore 64" || ram.console == "Atari 2600"
                ? 2
                : 4;
 }
@@ -376,6 +376,8 @@ const std::vector<ConsoleLayout>& knownConsoleLayouts() {
         {"Commodore 64", "RAM", 0x0000, 0x10000, 0, false},
         // Hatari keeps ST RAM in the console's byte order; the first MiB (an ST of 1 MiB).
         {"Atari ST", "ST RAM", 0x000000, 1u << 20, 0, true},
+        // UAE (FS-UAE, WinUAE) keeps chip RAM in the Amiga's byte order too; an A500's 512 KiB.
+        {"Amiga", "chip RAM", 0x000000, 512u << 10, 0, true},
     };
     return layouts;
 }

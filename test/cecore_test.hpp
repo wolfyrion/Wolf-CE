@@ -435,6 +435,7 @@ void test_unreal_layout();
 void test_unreal_finder();
 void test_unreal_reader_reads();
 void test_il2cpp_metadata_tables();
+void test_dotnet_metadata();
 void test_il2cpp_locate();
 void test_il2cpp_real_file();
 void test_il2cpp_binary_offsets();

@@ -1,6 +1,7 @@
 // cecore_test: pointer rescans, PE exports, signatures, IL2CPP and
 // structure tools, memory records.
 #include "test_target.hpp"
+#include "analysis/dotnet_metadata.hpp"
 #include "platform/linux/linux_process.hpp"
 #include "platform/linux/ptrace_wrapper.hpp"
 #include "platform/linux/ceserver_client.hpp"
@@ -332,10 +333,29 @@ void test_pe_exports() {
         textFile(wide, (size_t(4) << 20) - 20);
         const bool wideOk = ce::unrealVersionInProgramText(vp.string()) == "Unreal Engine 4.26" &&
                             ce::unrealVersionInProgramText(vp.string(), 1000).empty();
+        // The engine version string: UTF-16 as in Days Gone, ASCII before "+Release-"; not inside other text,
+        // not with the wrong major, not without its changelist.
+        std::string dg;
+        for (char c : std::string("CoreDump")) { dg += c; dg += '\0'; }
+        dg += std::string(2, '\0');
+        for (char c : std::string("4.11.1-0+UE4")) { dg += c; dg += '\0'; }
+        dg += std::string(2, '\0');
+        textFile(dg, 5000);
+        const bool engineVersionOk = ce::unrealVersionInProgramText(vp.string()) == "Unreal Engine 4.11";
+        auto alone = [](const std::string& text) { return std::string(1, '\0') + text + std::string(1, '\0'); };
+        textFile(alone("5.3.2-29314046+++UE5"), 70);
+        const bool engineVersion5Ok = ce::unrealVersionInProgramText(vp.string()) == "Unreal Engine 5.3";
+        bool engineVersionNoneOk = true;
+        for (const std::string& t : {alone("5.11.1-0+UE4"), "abc4.11.1-0+UE4" + std::string(1, '\0'), alone("4.11.1+UE4"),
+                                     alone("4.28.1-0+UE4"), alone("4.11.1-0+UE4x"), alone("4.11.1-0++++UE4")}) {
+            textFile(t, 70);
+            engineVersionNoneOk = engineVersionNoneOk && ce::unrealVersionInProgramText(vp.string()).empty();
+        }
         textFile("Release-4.18 ++UE4+Release-", 10);
-        const bool noneOk = ce::unrealVersionInProgramText(vp.string()).empty() && ce::unrealVersionInProgramText("/no/such/file").empty();
+        const bool noneOk = engineVersionOk && engineVersion5Ok && engineVersionNoneOk &&
+                            ce::unrealVersionInProgramText(vp.string()).empty() && ce::unrealVersionInProgramText("/no/such/file").empty();
         fs::remove(vp, ec);
-        printf("  Unreal's build name as text in a program (ASCII, UTF-16 across blocks, none, too large): %s\n",
+        printf("  Unreal's build name or engine version as text in a program (ASCII, UTF-16 across blocks, none, too large): %s\n",
                asciiOk && wideOk && noneOk ? "OK" : "FAILED");
         printf("  a licensee's build: the engine version from the fixed file version, a game's own version not: %s\n",
                fileVersionOk ? "OK" : "FAILED");
@@ -4229,3 +4249,87 @@ void test_unreal_reader_reads() {
     printf("  live objects, objects by name and a class search, about one read per object (%zu, %zu and %zu reads for %d objects): %s\n",
            instanceReads, findReads, searchReads, total, ok ? "OK" : "FAILED");
 }
+
+void test_dotnet_metadata() {
+    printf("\n── Test: a .NET assembly's classes from its file ──\n");
+    namespace fs = std::filesystem;
+    const fs::path fixture = fs::path(CE_SOURCE_DIR) / "fuzz" / "corpus" / "dotnet_metadata" / "wolffixture.dll";
+    std::ifstream in(fixture, std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string error;
+    const auto assembly = ce::parseDotnetAssembly(bytes.data(), bytes.size(), &error);
+    auto find = [&](const std::string& name) -> const ce::DotnetType* {
+        if (assembly) for (const auto& t : assembly->types) if (t.fullName == name) return &t;
+        return nullptr;
+    };
+    auto fieldType = [](const ce::DotnetType* t, const std::string& name) {
+        if (t) for (const auto& f : t->fields) if (f.name == name) return f.type;
+        return std::string("(none)");
+    };
+    const auto* player = find("Game.PlayerData");
+    const bool headerOk = assembly && assembly->name == "WolfFixture" && assembly->version == "1.2.3.4" &&
+                          assembly->runtimeVersion == "v4.0.30319" && assembly->types.size() == 8 && !find("<Module>");
+    const bool typesOk = player && player->base == "Game.Unit" && player->ns == "Game" && find("Game.Unit") &&
+                         find("Game.Unit")->base == "System.Object" && find("Game.Stats") && find("Game.Stats")->isValueType &&
+                         find("Game.Kind") && find("Game.Kind")->isEnum && find("Game.IThing") && find("Game.IThing")->isInterface &&
+                         find("Game.Box") && find("Game.PlayerData/Inner") && find("Game.PlayerData/Inner")->ns.empty();
+    bool countStatic = false, maxLevelConst = false, goldStored = false;
+    if (player)
+        for (const auto& f : player->fields) {
+            if (f.name == "count") countStatic = f.isStatic && !f.isLiteral;
+            if (f.name == "MaxLevel") maxLevelConst = f.isLiteral;
+            if (f.name == "gold") goldStored = !f.isStatic && !f.isLiteral;
+        }
+    const bool flagsOk = countStatic && maxLevelConst && goldStored;
+    const bool fieldsOk = fieldType(player, "gold") == "long" && fieldType(player, "name") == "string" &&
+                          fieldType(player, "items") == "List<Item>" && fieldType(player, "flags") == "Dictionary<string, int[]>" &&
+                          fieldType(player, "grid") == "double[,]" && fieldType(player, "slots") == "Item[]" &&
+                          fieldType(player, "stats") == "Stats" && fieldType(player, "kind") == "Kind" &&
+                          fieldType(find("Game.Unit"), "speed") == "float" && fieldType(find("Game.Stats"), "defense") == "ushort" &&
+                          fieldType(find("Game.Item"), "id") == "byte" && fieldType(find("Game.Box"), "value") == "T0" &&
+                          fieldType(find("Game.PlayerData/Inner"), "open") == "bool";
+    // Cut short anywhere, or with a byte changed anywhere in the metadata: no crash,
+    // and a cut file is refused or reads as fewer types.
+    bool cutOk = true;
+    for (size_t n = 0; n < bytes.size(); n += 37) {
+        const auto part = ce::parseDotnetAssembly(bytes.data(), n);
+        if (part && part->types.size() > 8) cutOk = false;
+    }
+    size_t changedRead = 0;
+    for (size_t at = 0; at < bytes.size(); ++at) {
+        std::vector<uint8_t> changed = bytes;
+        changed[at] ^= 0xA5;
+        changedRead += ce::parseDotnetAssembly(changed.data(), changed.size()).has_value();
+    }
+    std::string why;
+    const bool refuseOk = !ce::parseDotnetAssembly(nullptr, 0, &why) && !why.empty() &&
+                          !ce::readDotnetAssembly((fs::path(CE_SOURCE_DIR) / "README.md").string(), &why) &&
+                          why.find("MZ") != std::string::npos && !ce::readDotnetAssembly("/no/such/file.dll");
+    // The game's assembly in its folder: Unity's Managed folder, else the largest
+    // assembly that is not a library a game ships with.
+    const fs::path dir = fs::temp_directory_path() / ("wolfce_dotnet_" + std::to_string(getpid()));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Some Game_Data" / "Managed", ec);
+    fs::copy_file(fixture, dir / "Some Game_Data" / "Managed" / "Assembly-CSharp.dll", ec);
+    const bool unityOk = ce::gameAssemblyInFolder(dir.string()) == (dir / "Some Game_Data" / "Managed" / "Assembly-CSharp.dll").string();
+    fs::remove_all(dir / "Some Game_Data", ec);
+    fs::copy_file(fixture, dir / "MonoGame.Framework.dll", ec);
+    { std::ofstream o(dir / "Launcher.exe", std::ios::binary); o << "MZ not a program"; }
+    const bool libraryOnlyOk = ce::gameAssemblyInFolder(dir.string()).empty();
+    fs::copy_file(fixture, dir / "Game.exe", ec);
+    const bool programOk = ce::gameAssemblyInFolder(dir.string()) == (dir / "Game.exe").string() &&
+                           ce::gameAssemblyInFolder((dir / "Game.exe").string()) == (dir / "Game.exe").string() &&
+                           ce::gameAssemblyInFolder((dir / "none").string()).empty();
+    fs::remove_all(dir, ec);
+    printf("  the assembly's name, version and runtime, its types without <Module>: %s\n", headerOk ? "OK" : "FAILED");
+    printf("  base classes, structs, enums, interfaces, nested classes (Outer/Inner): %s\n", typesOk ? "OK" : "FAILED");
+    printf("  field types: primitives, string, generics, arrays of one and two ranks, structs, enums: %s\n", fieldsOk ? "OK" : "FAILED");
+    printf("  static and const fields are marked: %s\n", flagsOk ? "OK" : "FAILED");
+    printf("  a file cut short or with a byte changed reads without a crash (%zu of %zu changed ones still read): %s\n",
+           changedRead, bytes.size(), cutOk ? "OK" : "FAILED");
+    printf("  not an assembly, no file: refused with the reason: %s\n", refuseOk ? "OK" : "FAILED");
+    printf("  the game's assembly in its folder (Unity, a program; not a library alone): %s\n",
+           unityOk && libraryOnlyOk && programOk ? "OK" : "FAILED");
+}
+

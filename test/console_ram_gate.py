@@ -72,6 +72,10 @@ CASES = [
     ("vice", "wolfce.prg", 0xC000, "Commodore 64"),
     # Hatari's Atari ST, running a GEMDOS program without a TOS ROM.
     ("hatari", "WOLFST.TOS", 0xC0000, "Atari ST"),
+    # FS-UAE's Amiga 500 with its own AROS ROM, booting a floppy's boot block.
+    ("fs-uae", "wolfce.adf", 0x60000, "Amiga"),
+    # Stella, the Atari 2600 emulator, with a cartridge that keeps the marker in RAM.
+    ("stella-standalone", "wolfce.a26", 0x80, "Atari 2600"),
 ]
 MARKER = 0x5A5A1234
 # Where each test program's code runs in console RAM (None: found by its first
@@ -90,7 +94,8 @@ CODE = {
     "Sega 32X": (0x06000100, "mov.l", None),
     "DOS PC": (None, "mov", "inc ax"),
     "Commodore 64": (0x080E, "lda", None),
-    "Atari ST": (None, "lea.l", None),   # Capstone names the 68000 size   # after the sei, which has no operand
+    "Atari ST": (None, "lea.l", None),
+    "Amiga": (None, "move.w", None),   # Capstone names the 68000 size   # after the sei, which has no operand
 }
 CONFIG = ('video_driver = "gl"\naudio_driver = "null"\ninput_driver = "x"\nmidi_driver = "null"\n'
           'config_save_on_exit = "false"\nmenu_driver = "rgui"\n'
@@ -131,20 +136,28 @@ STANDALONE = {
     "dosbox": (["dosbox"], "dosbox"),
     "vice": (["x64sc", "-default", "+sound", "-autostartprgmode", "1", "-autostart"], "x64sc"),
     "hatari": (["hatari", "--tos", "none", "--sound", "off", "--confirm-quit", "false"], "hatari"),
+    # (an argument ending in "=" takes the program's path)
+    "fs-uae": (["fs-uae", "--amiga_model=A500", "--floppy_drive_speed=0", "--uae_sound_output=none", "--fullscreen=0",
+                "--floppy_drive_0="], "fs-uae"),
+    "stella-standalone": (["stella", "-audio.enabled", "0"], "stella"),
 }
-PLACED = {"snes9x-standalone", "desmume-cli", "dosbox", "yabause", "vice", "hatari"}
+PLACED = {"snes9x-standalone", "desmume-cli", "dosbox", "yabause", "vice", "hatari", "fs-uae", "stella-standalone"}
 # How the marker's bytes sit in the emulator's memory, when not as a little-endian word.
 # Consoles whose RAM is kept as big-endian 16-bit words in host order (swizzle 1):
 # a 32-bit value spans two stored words, so watches and the window take 16 bits.
 SWAPPED16 = {"Mega Drive", "Sega Saturn", "Sega 32X"}
 # The first bytes of a test program whose place in RAM is not known (CODE's None).
-CODE_BYTES = {"DOS PC": "b8 00 90 8e d8", "Sega Saturn": "d1 04 d2 05 21 22", "Atari ST": "41 f9 00 0c 00 00"}
-MARKER_BYTES = {"Sega Saturn": bytes([0x5A, 0x5A, 0x34, 0x12]), "Atari ST": bytes([0x5A, 0x5A, 0x12, 0x34])}   # big-endian words, bytes swapped in each
+CODE_BYTES = {"DOS PC": "b8 00 90 8e d8", "Sega Saturn": "d1 04 d2 05 21 22", "Atari ST": "41 f9 00 0c 00 00",
+              "Amiga": "33 fc 7f ff 00 df f0 9a"}
+MARKER_BYTES = {"Sega Saturn": bytes([0x5A, 0x5A, 0x34, 0x12]), "Atari ST": bytes([0x5A, 0x5A, 0x12, 0x34]),
+                "Amiga": bytes([0x5A, 0x5A, 0x12, 0x34])}   # big-endian words, bytes swapped in each
 
 
 def host_hits(pid, data):
     """Host addresses of `data` in the emulator's writable memory (a value scan)."""
     hits = []
+    if not live(pid):   # the emulator has quit: nothing to place
+        return hits
     with open(f"/proc/{pid}/maps") as maps, open(f"/proc/{pid}/mem", "rb", 0) as mem:
         for line in maps:
             fields = line.split()
@@ -173,7 +186,10 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
     pathlib.Path("/tmp/wolfce-ra-options.cfg").write_text(CORE_OPTIONS)
     if core in STANDALONE:
         command, process = STANDALONE[core]
-        command = ["xvfb-run", "-a", *command, str(roms / program)]
+        # (Stella stops on xvfb-run's 640x480 screen)
+        screen = ["-s", "-screen 0 1280x1024x24"]
+        command = ["xvfb-run", "-a", *screen, *command[:-1], command[-1] + str(roms / program)] if command[-1].endswith("=") \
+            else ["xvfb-run", "-a", *screen, *command, str(roms / program)]
     else:
         library = f"/usr/lib/libretro/{core}_libretro.so"
         if not os.path.exists(library):
@@ -200,16 +216,22 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
             # The marker's host copies: the RAM is the one where the console
             # program sees a write (it copies +0 to +8). DeSmuME keeps a second,
             # read-only copy that counts too, so the counter alone is not enough.
-            for host in host_hits(pid, MARKER_BYTES.get(console, MARKER.to_bytes(4, "little"))):
-                place = ["place", console, hex(marker_at), hex(host)]
-                if cli_raw(tool, pid, *place, "write", hex(marker_at), "0x3C", "u8")[0] != 0:
-                    continue
-                time.sleep(0.5)
-                followed = value(cli_raw(tool, pid, *place, "read", hex(marker_at + 8), "u8")[1]) == 0x3C
-                cli_raw(tool, pid, *place, "write", hex(marker_at), hex(MARKER), "u32")
-                if followed:
-                    prefix[:] = place
+            # An Amiga boots its disk for a few seconds first, and the marker's
+            # bytes are in its program too: look again until one copy follows.
+            for _ in range(10):
+                for host in host_hits(pid, MARKER_BYTES.get(console, MARKER.to_bytes(4, "little"))):
+                    place = ["place", console, hex(marker_at), hex(host)]
+                    if cli_raw(tool, pid, *place, "write", hex(marker_at), "0x3C", "u8")[0] != 0:
+                        continue
+                    time.sleep(0.5)
+                    followed = value(cli_raw(tool, pid, *place, "read", hex(marker_at + 8), "u8")[1]) == 0x3C
+                    cli_raw(tool, pid, *place, "write", hex(marker_at), hex(MARKER), "u32")
+                    if followed:
+                        prefix[:] = place
+                        break
+                if prefix or not live(pid):
                     break
+                time.sleep(2)
             result["placed"] = prefix[3] if prefix else None
         code, listing = cli(tool, pid)
         result["listing"] = listing
@@ -392,7 +414,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
         code, listing = cli(tool, pid, "scan", hex(MARKER), "u32")
         checks["cli-scan"] = code == 0 and hex(marker_at) in listing.lower().split()
         # The marker as bytes in the console's order (a text or byte-pattern scan).
-        pattern = MARKER.to_bytes(4, "big" if console in ("Nintendo 64", "Mega Drive", "GameCube / Wii", "Sega Saturn", "Sega 32X", "Atari ST") else "little").hex(" ")
+        pattern = MARKER.to_bytes(4, "big" if console in ("Nintendo 64", "Mega Drive", "GameCube / Wii", "Sega Saturn", "Sega 32X", "Atari ST", "Amiga") else "little").hex(" ")
         code, listing = cli(tool, pid, "scan", pattern, "bytes")
         checks["bytes-scan"] = code == 0 and hex(marker_at) in listing.lower().split()
         # Lua: getConsoleRam() (or placeConsoleRam()) reports the region and registers CONSOLE_RAM.
@@ -422,7 +444,7 @@ def run_case(tool, roms, core, program, marker_at, console, expected_refusal=Non
         # Pointer scans: a pointer in the console's own form planted at +0x20
         # names +0x10, so [+0x20]+0x4 leads to +0x14; then it is moved to name
         # +0x18 and a rescan for +0x1C keeps the path.
-        small = console in ("NES", "SNES", "Game Boy", "PC Engine")
+        small = console in ("NES", "SNES", "Game Boy", "PC Engine", "Atari 2600")
 
         def pointer_to(address):
             if console == "SNES":

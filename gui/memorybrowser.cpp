@@ -1048,6 +1048,11 @@ std::pair<uintptr_t, size_t> DisasmView::injectionSelection() const {
 
 int DisasmView::rowAtY(int y) const {
     if (charH_ <= 0) return -1;
+    if (!rowTops_.empty()) {
+        for (size_t i = 0; i + 1 < rowTops_.size(); ++i)
+            if (y >= rowTops_[i] && y < rowTops_[i + 1]) return i < instructions_.size() ? (int)i : -1;
+        return -1;
+    }
     int row = y / charH_;
     if (row < 0 || row >= (int)instructions_.size()) return -1;
     return row;
@@ -1307,7 +1312,44 @@ void DisasmView::setAddress(uintptr_t addr) {
 }
 
 int DisasmView::visibleRows() const {
+    if (!rowTops_.empty()) {
+        // Rows wholly in view, as the last paint laid them out with pictures.
+        int rows = 0;
+        while (rows + 1 < (int)rowTops_.size() && rowTops_[rows + 1] <= viewport()->height()) ++rows;
+        return std::max(1, rows);
+    }
     return viewport()->height() / charH_;
+}
+
+// Asks table Lua for the pictures above and below each line in view (CE's
+// OnExtraLineRender) and lays the rows out around them. Returns two
+// pictures a row (above, below), none without a hook.
+std::vector<LineImage> DisasmView::layoutLineImages() {
+    rowTops_.clear();
+    aboveH_.clear();
+    const ViewLineImageHook hook = viewLineImageHook(this);
+    if (!hook || charH_ <= 0) return {};
+    std::vector<LineImage> images;
+    int lo = -1, hi = -1;
+    const bool haveSel = selRange(lo, hi);
+    const int height = viewport()->height();
+    const int rows = std::min((int)instructions_.size(), std::max(1, height / charH_));
+    // A picture is drawn at most as high as the view, so one line cannot
+    // push every other out of it.
+    auto pictureHeight = [height](const LineImage& line) { return line.image.isNull() ? 0 : std::min(line.image.height(), height); };
+    int top = 0;
+    for (int i = 0; i < rows && top < height; ++i) {
+        const bool selected = haveSel && i >= lo && i <= hi;
+        LineImage above = hook(this, instructions_[i].address, true, selected);
+        LineImage below = hook(this, instructions_[i].address, false, selected);
+        rowTops_.push_back(top);
+        aboveH_.push_back(pictureHeight(above));
+        top += pictureHeight(above) + charH_ + pictureHeight(below);
+        images.push_back(std::move(above));
+        images.push_back(std::move(below));
+    }
+    rowTops_.push_back(top);
+    return images;
 }
 
 void DisasmView::resizeEvent(QResizeEvent* e) {
@@ -1533,20 +1575,20 @@ void DisasmView::paintBranchArrows(QPainter& p, int arrowW, int contentX) {
             const int laneStep = jumpLineSpacing_ > 0 ? jumpLineSpacing_ : charW_;
             int maxLane = std::max(0, arrowW / std::max(1, laneStep) - 1);
             int laneX = contentX - 3 - std::min(lane, maxLane) * laneStep;
-            int ySrc = ar.src * charH_ + charH_ / 2;
+            int ySrc = rowTextTopY(ar.src) + charH_ / 2;
             QColor col = ar.call ? callColor_ : ar.cond ? condJumpColor_ : jumpColor_;
             p.setPen(QPen(col, jumpLineWidth_));
             p.drawLine(contentX - 2, ySrc, laneX, ySrc);   // out from source
             if (offTop || offBottom) {
                 // Runs off the visible edge — arrowhead at the edge signals the
                 // branch target lies beyond the window.
-                int ay = offTop ? 0 : nvis * charH_;
+                int ay = offTop ? 0 : rowTopY(nvis);
                 int wing = offTop ? 4 : -4;
                 p.drawLine(laneX, ySrc, laneX, ay);            // vertical to the edge
                 p.drawLine(laneX, ay, laneX - 3, ay + wing);
                 p.drawLine(laneX, ay, laneX + 3, ay + wing);
             } else {
-                int yDst = ar.dst * charH_ + charH_ / 2;
+                int yDst = rowTextTopY(ar.dst) + charH_ / 2;
                 p.drawLine(laneX, ySrc, laneX, yDst);          // vertical run
                 p.drawLine(laneX, yDst, contentX - 2, yDst);   // in to target
                 p.drawLine(contentX - 2, yDst, contentX - 6, yDst - 3);
@@ -1584,6 +1626,10 @@ void DisasmView::paintEvent(QPaintEvent*) {
     int bytesColW = charW_ * 25;
     int mnemonicX = contentX + addrColW + bytesColW;
 
+    // Table Lua's pictures above and below lines decide where each row is.
+    const std::vector<LineImage> lineImages = layoutLineImages();
+    const int rowsShown = lineImages.empty() ? visibleRows() : (int)rowTops_.size() - 1;
+
     if (showJumplines_) paintBranchArrows(p, arrowW, contentX);   // jump/branch arrows in their strip
 
     // If the selected instruction is a direct branch, find its on-screen target
@@ -1595,7 +1641,7 @@ void DisasmView::paintEvent(QPaintEvent*) {
                          (sel.mnemonic.size() > 1 && sel.mnemonic[0] == 'j');
         uintptr_t t = selBranch ? parseImmediate(sel.operands) : 0;
         if (t)
-            for (int d = 0; d < (int)instructions_.size() && d < visibleRows(); ++d)
+            for (int d = 0; d < (int)instructions_.size() && d < rowsShown; ++d)
                 if (instructions_[d].address == t) { targetRow = d; break; }
     }
 
@@ -1604,10 +1650,21 @@ void DisasmView::paintEvent(QPaintEvent*) {
     auto inSel = [&](int i) { return haveSel && i >= selLo && i <= selHi; };
 
     std::string prevDwarfFunc;  // last DWARF function label drawn (once per function)
-    for (int i = 0; i < (int)instructions_.size() && i < visibleRows(); ++i) {
+    for (int i = 0; i < (int)instructions_.size() && i < rowsShown; ++i) {
         auto& inst = instructions_[i];
-        int rowTop = i * charH_;
+        // The line's own strip; table Lua's pictures sit above and below it.
+        int rowTop = rowTextTopY(i);
         int y = rowTop + charH_ - 2 - spaceBelow_;  // text baseline
+        if (!lineImages.empty()) {
+            auto drawPicture = [&](const LineImage& line, int stripTop) {
+                if (line.image.isNull()) return;
+                const int x = line.x >= 0 ? line.x
+                                          : horizontalOffset + (viewport()->width() - line.image.width()) / 2;
+                p.drawImage(QPoint(x, stripTop + std::max(0, line.y)), line.image);
+            };
+            drawPicture(lineImages[2 * i], rowTopY(i));
+            drawPicture(lineImages[2 * i + 1], rowTop + charH_);
+        }
 
         // Highlight order: the debugger's current instruction (green, like CE's
         // Memory Viewer when paused) wins over the selection, which wins over the

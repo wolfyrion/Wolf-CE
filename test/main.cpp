@@ -372,6 +372,7 @@ int main(int argc, char* argv[]) {
     test_unreal_reader_reads();
     test_il2cpp_metadata();
     test_il2cpp_metadata_tables();
+    test_dotnet_metadata();
     test_il2cpp_locate();
     test_il2cpp_real_file();
     test_il2cpp_binary_offsets();

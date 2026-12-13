@@ -3,6 +3,29 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## Unreleased
+
+## v2.2.19: the Amiga, Stella and .NET games' classes from their files (2026-12-13)
+
+- Emulators: the Amiga in FS-UAE (the 512 KiB of chip RAM of an Amiga 500,
+  by console address, with its 68000 code in the code view) and the Atari
+  2600 in standalone Stella. Both are placed by one value the game shows,
+  as other standalone emulators, and pass every check of the emulator
+  test.
+- New: `wolfce-cli dotnet-classes <game folder> [text]` lists the classes
+  of a Unity Mono, MonoGame or FNA game from its files, with their base
+  classes and fields with their types, and the classes likely to hold the
+  player's state, without the game running.
+- Game profiles name Days Gone's engine (Unreal Engine 4.11) from the
+  engine version string in its program.
+- Table Lua: the disassembler's `OnExtraLineRender` draws a script's
+  picture above or below an instruction, and `Osb` gives the view's
+  picture. Every member of Cheat Engine 7.7.1's Lua classes that Wolf CE
+  can create is now there.
+- C++ classes: the classes likely to hold the player's state no longer
+  list text iterators from the ICU library (Clair Obscur showed
+  `icu_64::CharacterIterator` there).
+
 ## v2.2.18: Saturn, 32X, Commodore 64 and Atari ST (2026-12-07)
 
 - What's New: on the first start of a new version, a window shows what

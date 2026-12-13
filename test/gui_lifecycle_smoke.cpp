@@ -2197,7 +2197,36 @@ int main(int argc, char** argv) {
                 "local seen = wolfValues > 0 and wolfCharacters > 0 "
                 "h.OnValueRender = nil h.OnCharacterRender = nil "
                 "return tostring(seen) .. ' ' .. wolfValues .. ' ' .. wolfCharacters").value_or("?");
-            memoryViewLua = error.empty() && painted > 0 && rendered.rfind("true", 0) == 0;
+            // The disassembler's OnExtraLineRender: a red picture above the
+            // function's first line moves the line down, and Osb shows it.
+            std::snprintf(setup, sizeof(setup), "F = 0x%llx",
+                          static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(&targetProgresses)));
+            const std::string lineError = lua.execute(std::string(setup) + R"(
+                local d = getMemoryViewForm().DisassemblerView
+                d.TopAddress = F
+                wolfLine = createBitmap(8, 6)
+                for x = 0, 7 do for y = 0, 5 do wolfLine:setPixel(x, y, 0x0000FF) end end
+                wolfLineCalls, wolfLineOk = 0, true
+                d.OnExtraLineRender = function(sender, address, above, selected)
+                  wolfLineCalls = wolfLineCalls + 1
+                  if sender.Address ~= address or sender.Owner ~= d or type(above) ~= 'boolean' or type(selected) ~= 'boolean' then wolfLineOk = false end
+                  if above and address == F then return wolfLine, 3, 0 end
+                end
+                assert(type(d.OnExtraLineRender) == 'function', 'line hook reads back')
+            )");
+            for (QWidget* widget : QApplication::allWidgets())
+                if (widget->inherits("ce::gui::DisasmView")) { widget->resize(600, 300); (void)widget->grab(); }
+            const std::string lines = lua.evalToString(R"(
+                local d = getMemoryViewForm().DisassemblerView
+                local osb = d.Osb
+                local red = osb:getPixel(5, 2) == 0x0000FF
+                d.OnExtraLineRender = nil
+                local cleared = d.Osb:getPixel(5, 2) ~= 0x0000FF
+                return tostring(wolfLineCalls > 1 and wolfLineOk and red and cleared and osb.Width > 0) ..
+                  ' calls ' .. wolfLineCalls .. ' ok ' .. tostring(wolfLineOk) .. ' red ' .. tostring(red) .. ' cleared ' .. tostring(cleared))").value_or("?");
+            const bool lineImages = lineError.empty() && lines.rfind("true", 0) == 0;
+            if (!lineImages) std::printf("Disassembler OnExtraLineRender: %s %s\n", lineError.c_str(), lines.c_str());
+            memoryViewLua = error.empty() && painted > 0 && rendered.rfind("true", 0) == 0 && lineImages;
             if (error.empty() && !memoryViewLua) std::printf("Memoryview render hooks: painted %d, %s\n", painted, rendered.c_str());
             if (!memoryViewLua) std::printf("Memoryview from Lua: %s\n%s\n", error.c_str(), lua.evalToString("return wolfFunctionText").value_or("").c_str());
         }

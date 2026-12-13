@@ -41,6 +41,15 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.19" date="2026-12-13">
+      <description>
+        <p>Find Console RAM reads the Amiga (FS-UAE) and the Atari 2600 in
+        standalone Stella. wolfce-cli dotnet-classes lists the classes and
+        fields of a Unity Mono, MonoGame or FNA game from its files. Game
+        profiles name Days Gone's engine. Table Lua gains the disassembler's
+        OnExtraLineRender.</p>
+      </description>
+    </release>
     <release version="2.2.18" date="2026-12-07">
       <description>
         <p>Find Console RAM reads the Sega Saturn (Yabause), the Sega 32X

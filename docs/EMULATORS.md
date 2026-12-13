@@ -178,7 +178,7 @@ assembled into console RAM:
 | PlayStation, PSP | MIPS | yes |
 | Game Boy Advance, Nintendo DS | ARM and Thumb (`thumb`) | yes |
 | DOS (DOSBox) | x86, 16-bit | yes |
-| Mega Drive, Atari ST | 68000 | no |
+| Mega Drive, Atari ST, Amiga | 68000 | no |
 | Commodore 64 | 6510 (6502) | no |
 | Dreamcast | SH-4 | no |
 | Sega Saturn, Sega 32X | SH-2, big-endian | no |
@@ -355,16 +355,20 @@ placeConsoleRam("SNES", 0x7E0F34, 0x55A0A441FA34)   -- then as getConsoleRam()
 Known consoles: NES, SNES, Nintendo 64, Game Boy, Game Boy Advance, Nintendo
 DS, Mega Drive, PC Engine, PlayStation, PSP, Dreamcast, Sega Saturn, Sega 32X, Master System (also
 Game Gear), Neo Geo Pocket, WonderSwan, Virtual Boy, ColecoVision, Atari
-2600, Atari Lynx, Commodore 64 (VICE: all 64 KiB), Atari ST (Hatari: the first MiB of ST RAM, kept
-big-endian) and "DOS PC" (DOSBox: the first MiB, by linear address). A mirror address an emulator shows (N64
+2600 (also standalone Stella), Atari Lynx, Commodore 64 (VICE: all 64 KiB), Atari ST (Hatari: the first MiB of ST RAM, kept
+big-endian), Amiga (FS-UAE: the 512 KiB of chip RAM of an Amiga 500, kept big-endian) and "DOS PC" (DOSBox: the first MiB, by linear address). A mirror address an emulator shows (N64
 `0xA0...`, Dreamcast `0x8C...`, Saturn and 32X `0x26...`, PSP `0x48...`) is taken as the RAM it mirrors.
 Wolf CE checks that the whole range is mapped in the emulator. When the scan
 finds the value more than once (DeSmuME keeps a second copy of the RAM that
 the game never reads), place by one hit, change the value in the window and see
 whether the game shows it; if not, place by the next hit. Checked on
 standalone snes9x, DeSmuME, DOSBox, VICE (`x64sc`, a C64 program it starts
-by itself) and Hatari (an Atari ST program run without a TOS ROM) with the
-test programs below.
+by itself), Hatari (an Atari ST program run without a TOS ROM), FS-UAE (an
+Amiga 500 booting a disk with its built-in AROS ROM, no Kickstart file) and
+Stella (an Atari 2600 cartridge) with the test programs below. The value
+may also be found in the program's own code (the number a game stores is
+in the instruction that stores it): place by each hit until the window
+follows the game.
 
 ## Other emulators
 
@@ -386,7 +390,7 @@ in online games.
 its cores and standalone emulators (`test/emulators/Containerfile`; nothing is
 installed on your system) and runs `test/console_ram_gate.py` there. The
 programs it runs are written by `test/emulator_roms.py`: a few dozen bytes of
-SNES, N64, Mega Drive, Master System, NES, GBA, Game Boy, PC Engine, DS, PSP, Dreamcast, Saturn (on a CD image), 32X, Commodore 64, Atari ST and DOS code each, made for this test (no game data and
+SNES, N64, Mega Drive, Master System, NES, GBA, Game Boy, PC Engine, DS, PSP, Dreamcast, Saturn (on a CD image), 32X, Commodore 64, Atari ST, Amiga (a boot block on a floppy image), Atari 2600 and DOS code each, made for this test (no game data and
 no console maker's code). Each one stores the marker `0x5A5A1234` at the start
 of the console's work RAM, counts at +4, and keeps copying +0 to +8. The gate
 requires, per core: the RAM found by Wolf CE, the marker read by console

@@ -353,6 +353,12 @@ reads it, for Windows games (also under Proton) and Linux games:
   tenth of a second and touches nothing but the file, so it is the first
   look at a game: does it have class names at all, and what is the
   player's class called.
+- A Unity Mono game's classes (or those of a MonoGame, FNA or XNA game)
+  the same way, from its files: `wolfce-cli dotnet-classes "path/to/game
+  folder" player` finds `Assembly-CSharp.dll` (or the game's own program)
+  and lists the classes with their base class and their fields with their
+  types (`int health`, `List<Item> items`). With no text it starts with
+  the classes likely to hold the player's state.
 
 Template classes are shown as C++ writes them
 (`BSListBase<BSTempEffectDebris *>`); a very few (about one in a thousand:

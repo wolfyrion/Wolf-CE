@@ -41,6 +41,15 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.20" date="2026-12-15">
+      <description>
+        <p>RPG Maker XP, VX and VX Ace saves are read and changed like MV and
+        MZ saves, shown with the game's own names for variables, switches and
+        items, from its data or its archive. wolfce-cli rpgmaker-archive lists
+        and unpacks an archive. AI agents gain a tool for RPG Maker saves, and
+        Lua gains rpgmakerGameNames and rpgmakerArchive.</p>
+      </description>
+    </release>
     <release version="2.2.19" date="2026-12-13">
       <description>
         <p>Find Console RAM reads the Amiga (FS-UAE) and the Atari 2600 in

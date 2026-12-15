@@ -207,6 +207,33 @@ int main(int argc, char** argv) {
         QFile::remove(path + ".bak");
     }
 
+    // RPG Maker VX Ace: the fuzz seed's save (Ruby Marshal), changed in the list, saved.
+    {
+        const QString path = QDir::tempPath() + "/wolfce-engines-smoke.rvdata2";
+        QFile::remove(path);
+        QFile::copy(QStringLiteral(WOLFCE_SOURCE_DIR "/fuzz/corpus/ruby_marshal/vxace-save.rvdata2"), path);
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+        ce::gui::RpgMakerSaveWindow window;
+        window.show();
+        const bool opened = window.openFile(path);
+        auto* gold = itemWithPath(window.tree(), "party._gold");
+        auto* hp = itemWithPath(window.tree(), "actors._data.1._hp");
+        check("a VX Ace save opens with its gold and actor", opened && gold && hp && gold->text(0) == "1234" && hp->text(0) == "300");
+        if (gold) gold->setText(0, "777");
+        if (hp) hp->setText(0, "\"text\"");   // a string where a number is: refused
+        app.processEvents();
+        const bool saved = window.saveFile();
+        QFile reread(path);
+        reread.open(QIODevice::ReadOnly);
+        const QByteArray bytes = reread.readAll();
+        auto back = ce::parseRpgMakerSave(std::string(bytes.constData(), static_cast<size_t>(bytes.size())));
+        const auto s = back ? ce::summarizeRpgMakerSave(*back) : ce::RpgMakerSummary{};
+        check("its gold changed and saved, a string for HP refused",
+              saved && back && back->format == ce::RpgMakerSaveFormat::VXAce && s.gold == 777 && !s.actors.empty() && s.actors[0].hp == 300);
+        QFile::remove(path);
+        QFile::remove(path + ".bak");
+    }
+
     // GameMaker: the fuzz seed's data.win.
     {
         ce::gui::GameMakerDataWindow window;

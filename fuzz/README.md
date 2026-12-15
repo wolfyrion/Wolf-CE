@@ -33,6 +33,8 @@ that someone sends, and the ELF files of a game, must never crash Wolf CE.
 | `fuzz_python` | CPython type objects, modules and their dicts (strings, ints, floats) found in game memory |
 | `fuzz_luajit` | LuaJIT main states (GC64) and their tables (strings, numbers, booleans, nested tables) found in game memory |
 | `fuzz_rpgmaker_save` | RPG Maker MV (LZString) and MZ (zlib) save files, their summary and a change written back |
+| `fuzz_ruby_marshal` | Ruby Marshal data: RPG Maker XP, VX and VX Ace saves and data files, shown by path, changed and written back |
+| `fuzz_rgss_archive` | RPG Maker XP, VX and VX Ace archives (`Game.rgssad`, `.rgss2a`, `.rgss3a`): the index and every file taken out |
 | `fuzz_gamemaker_data` | GameMaker data.win files: chunks, GEN8, object, room and script lists, VARI and FUNC names |
 | `fuzz_gamemaker_values` | GameMaker numbers (RValue reals) in a piece of game memory |
 | `fuzz_re_engine` | RE Engine type database headers (TDB) read from game memory |

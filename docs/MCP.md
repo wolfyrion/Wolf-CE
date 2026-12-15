@@ -63,8 +63,8 @@ settings, for example:
 Without `--allow-writes` the agent can look but not touch: scanning, reading
 and disassembling work, while writing values, freezing, enabling and
 disabling scripts, and `find_accessed_addresses` (which puts a breakpoint in
-the game's code) are refused, and `save_table` writes only a new file (replacing one needs
-the opt-in). Turning writes off ends any freeze. Scripts
+the game's code) are refused, `save_table` writes only a new file (replacing one needs
+the opt-in), and `rpgmaker_save` only reads. Turning writes off ends any freeze. Scripts
 checked or enabled by the agent cannot load libraries or binaries, include
 local files, start threads or compile C code; both their [ENABLE] and
 [DISABLE] sections are dry-run first. When the session ends or the agent
@@ -105,6 +105,7 @@ client that started it; it opens no network port.
 | `find_appearance` | In a Unity (IL2CPP, Mono: needs writes for the helper), .NET, Unreal Engine 4/5 or Godot game, the live fields that hold the look (hair, skin, eyes, face, body, outfit, colours), found by name, with values and an index (read only) |
 | `spot_look_change` | In any game: start, nothing, changed, back while the user changes the look; the memory that changed with it, read as colours, sliders and style numbers, with indexes for `set_appearance` (read only) |
 | `set_appearance` | Change a field from the last `find_appearance` or `spot_look_change` by its index: a number, a colour (r, g, b, a or #RRGGBB) or a vector (needs writes; the AI Assistant asks first) |
+| `rpgmaker_save` | An RPG Maker save file (MV, MZ, XP, VX, VX Ace) without the game: gold, party, items, variables and switches, named as the game names them; values by path, and changes written with a `.bak` copy (writes enabled; in the AI Assistant, the user's Allow) |
 | `engine_find_value` | In a GameMaker or RPG Maker MV/MZ game, a number the user sees, the way the engine keeps it (start, then refine; read only) |
 | `java_classes` | In a Java game, the classes whose name contains a word, with their object and byte counts (read only) |
 | `java_objects` | A Java class's live objects with every field's value and its statics, through Wolf CE's helper in the game's JVM (needs writes) |

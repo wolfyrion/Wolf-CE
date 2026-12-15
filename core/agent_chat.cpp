@@ -48,6 +48,9 @@ bool AgentChat::needsApproval(const std::string& tool, const Value& arguments) {
         tool == "save_table" || tool == "attach" || tool == "java_objects" || tool == "java_set" || tool == "java_freeze" || tool == "set_appearance")
         return true;
     if (tool == "set_frozen") return arguments.getBool("frozen").value_or(false);
+    // Changing a save file (rpgmaker_save with changes; reading it only reads).
+    if (tool == "rpgmaker_save")
+        if (const json::Value* set = arguments.get("set"); set && set->isArray() && !set->arrayValue.empty()) return true;
     // An emulator: writing the console's RAM, applying a cheat code, and asking a RetroArch core for its RAM
     // (two short calls on one of the emulator's threads; placing the RAM by hand only reads).
     if (tool == "console_write") return true;

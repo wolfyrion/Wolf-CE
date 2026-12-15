@@ -57,6 +57,7 @@
 #include "analysis/python_reader.hpp"
 #include "analysis/luajit_reader.hpp"
 #include "core/rpgmaker_save.hpp"
+#include "core/rgss_archive.hpp"
 #include "core/gamemaker_data.hpp"
 #include "scanner/pointer_repair.hpp"
 #include "analysis/red4_types.hpp"
@@ -218,7 +219,8 @@ static void usage() {
         "                                (Auto Assembler sections, Lua chunks), the missing\n"
         "                                Lua functions ranked by how many call them; exit 3\n"
         "                                when a table scores below N\n"
-        "  rpgmaker-save <file> [--get <path>] [--set <path>=<json> ...] [--out <file>]\n"
+        "  rpgmaker-save <file> [--get <path>] [--set <path>=<json> ...] [--out <file>] [--game <folder>]\n"
+        "  rpgmaker-archive <Game.rgss3a|.rgss2a|.rgssad> [--extract <name> --out <file>]\n"
         "                                An RPG Maker MV (.rpgsave) or MZ (.rmmzsave) save: gold,\n"
         "                                party, items, variables, switches; --set changes a value\n"
         "                                (party._gold=99999, variables._data.12=5) into --out (the\n"
@@ -2998,15 +3000,53 @@ static int cmd_table_corpus(int argc, char** argv) {
     return 0;
 }
 
-// wolfce-cli rpgmaker-save <file> [--get <path>] [--set <path>=<json> ...] [--out <file>]
-static int cmd_rpgmaker_save(int argc, char** argv) {
-    if (argc < 3) { fprintf(stderr, "Usage: wolfce-cli rpgmaker-save <file> [--get <path>] [--set <path>=<json> ...] [--out <file>]\n"); return 1; }
-    const std::string file = argv[2];
-    std::vector<std::string> gets, sets;
-    std::string out;
+// wolfce-cli rpgmaker-archive <archive> [--extract <name> --out <file>]
+// Lists an RPG Maker XP, VX or VX Ace archive, or takes one file out.
+static int cmd_rpgmaker_archive(int argc, char** argv) {
+    if (argc < 3) { fprintf(stderr, "Usage: wolfce-cli rpgmaker-archive <Game.rgss3a|.rgss2a|.rgssad> [--extract <name> --out <file>]\n"); return 1; }
+    std::string name, out;
     for (int i = 3; i < argc; ++i) {
         const bool more = i + 1 < argc;
-        if (!strcmp(argv[i], "--get") && more) gets.push_back(argv[++i]);
+        if (!strcmp(argv[i], "--extract") && more) name = argv[++i];
+        else if (!strcmp(argv[i], "--out") && more) out = argv[++i];
+        else { fprintf(stderr, "Unknown or incomplete option: %s\n", argv[i]); return 1; }
+    }
+    std::string error;
+    auto archive = openRgssArchive(argv[2], &error);
+    if (!archive) { fprintf(stderr, "%s: %s\n", argv[2], error.c_str()); return 2; }
+    if (name.empty()) {
+        uint64_t total = 0;
+        for (const auto& e : archive->entries) {
+            printf("%10u  %s\n", e.size, e.name.c_str());
+            total += e.size;
+        }
+        printf("%zu files, %llu bytes (RGSSAD version %d)\n", archive->entries.size(), static_cast<unsigned long long>(total), archive->version);
+        return 0;
+    }
+    if (out.empty()) { fprintf(stderr, "--extract needs --out <file>\n"); return 1; }
+    const RgssEntry* e = archive->find(name);
+    if (!e) { fprintf(stderr, "No %s in %s\n", name.c_str(), argv[2]); return 2; }
+    auto bytes = rgssExtract(*archive, *e);
+    if (!bytes) { fprintf(stderr, "Cannot read %s from %s\n", name.c_str(), argv[2]); return 2; }
+    std::ofstream o(out, std::ios::binary | std::ios::trunc);
+    o << *bytes;
+    if (!o) { fprintf(stderr, "Cannot write %s\n", out.c_str()); return 2; }
+    printf("Wrote %s (%zu bytes)\n", out.c_str(), bytes->size());
+    return 0;
+}
+
+// wolfce-cli rpgmaker-save <file> [--get <path>] [--set <path>=<json> ...] [--out <file>] [--game <folder>]
+// The summary names variables, switches and items from the game's data
+// beside the save, or in --game's folder.
+static int cmd_rpgmaker_save(int argc, char** argv) {
+    if (argc < 3) { fprintf(stderr, "Usage: wolfce-cli rpgmaker-save <file> [--get <path>] [--set <path>=<json> ...] [--out <file>] [--game <folder>]\n"); return 1; }
+    const std::string file = argv[2];
+    std::vector<std::string> gets, sets;
+    std::string out, game;
+    for (int i = 3; i < argc; ++i) {
+        const bool more = i + 1 < argc;
+        if (!strcmp(argv[i], "--game") && more) game = argv[++i];
+        else if (!strcmp(argv[i], "--get") && more) gets.push_back(argv[++i]);
         else if (!strcmp(argv[i], "--set") && more) sets.push_back(argv[++i]);
         else if (!strcmp(argv[i], "--out") && more) out = argv[++i];
         else { fprintf(stderr, "Unknown or incomplete option: %s\n", argv[i]); return 1; }
@@ -3036,6 +3076,8 @@ static int cmd_rpgmaker_save(int argc, char** argv) {
         }
         std::error_code ec;
         if (std::filesystem::equivalent(file, out, ec)) {
+            // A link left at the copy's name is replaced, not written through.
+            if (std::filesystem::is_symlink(std::filesystem::symlink_status(file + ".bak", ec))) std::filesystem::remove(file + ".bak", ec);
             std::filesystem::copy_file(file, file + ".bak", std::filesystem::copy_options::overwrite_existing, ec);
             if (ec) { fprintf(stderr, "Cannot keep a copy as %s.bak\n", file.c_str()); return 2; }
         }
@@ -3047,8 +3089,17 @@ static int cmd_rpgmaker_save(int argc, char** argv) {
     }
     if (!gets.empty()) return 0;
     const auto s = summarizeRpgMakerSave(*save);
-    const char* format = save->format == RpgMakerSaveFormat::MV ? "RPG Maker MV" : "RPG Maker MZ";
-    printf("%s save: %s\n", format, file.c_str());
+    const std::string format = rpgMakerFormatName(save->format);
+    printf("%s %s: %s\n", format.c_str(), save->format == RpgMakerSaveFormat::RubyData ? "file" : "save", file.c_str());
+    std::string namesError;
+    const auto names = save->format == RpgMakerSaveFormat::RubyData ? std::nullopt
+                                                                     : rpgMakerGameNames(game.empty() ? file : game, &namesError);
+    if (names) printf("  Game: %s (names from %s)\n", names->title.empty() ? "(no title)" : names->title.c_str(), names->source.c_str());
+    else if (!game.empty()) printf("  No names: %s\n", namesError.c_str());
+    auto named = [&](const std::vector<std::string>* list, int id) {
+        const std::string n = list ? rpgMakerName(*list, id) : std::string();
+        return n.empty() ? std::string() : " (" + n + ")";
+    };
     if (s.gold) printf("  Gold: %lld\n", static_cast<long long>(*s.gold));
     if (s.mapId) printf("  Map %lld at %lld, %lld\n", static_cast<long long>(*s.mapId), static_cast<long long>(s.playerX.value_or(0)),
                         static_cast<long long>(s.playerY.value_or(0)));
@@ -3058,22 +3109,23 @@ static int cmd_rpgmaker_save(int argc, char** argv) {
     for (const auto& a : s.actors)
         printf("  Actor %d %s: level %lld, HP %lld, MP %lld (actors._data.%d)\n", a.id, a.name.c_str(), static_cast<long long>(a.level),
                static_cast<long long>(a.hp), static_cast<long long>(a.mp), a.id);
-    auto list = [](const char* title, const char* path, const std::vector<std::pair<int, int64_t>>& items) {
+    auto list = [&](const char* title, const char* path, const std::vector<std::pair<int, int64_t>>& items,
+                    const std::vector<std::string>* itemNames) {
         if (items.empty()) return;
         printf("  %s (%s.<id>):", title, path);
-        for (const auto& [id, n] : items) printf(" %d x%lld", id, static_cast<long long>(n));
+        for (const auto& [id, n] : items) printf(" %d%s x%lld", id, named(itemNames, id).c_str(), static_cast<long long>(n));
         printf("\n");
     };
-    list("Items", "party._items", s.items);
-    list("Weapons", "party._weapons", s.weapons);
-    list("Armors", "party._armors", s.armors);
+    list("Items", "party._items", s.items, names ? &names->items : nullptr);
+    list("Weapons", "party._weapons", s.weapons, names ? &names->weapons : nullptr);
+    list("Armors", "party._armors", s.armors, names ? &names->armors : nullptr);
     if (!s.variables.empty()) {
         printf("  Variables set (variables._data.<n>):\n");
-        for (const auto& [i, text] : s.variables) printf("    %d = %s\n", i, text.c_str());
+        for (const auto& [i, text] : s.variables) printf("    %d%s = %s\n", i, named(names ? &names->variables : nullptr, i).c_str(), text.c_str());
     }
     if (!s.switchesOn.empty()) {
         printf("  Switches on (switches._data.<n>):");
-        for (int i : s.switchesOn) printf(" %d", i);
+        for (int i : s.switchesOn) printf(" %d%s", i, named(names ? &names->switches : nullptr, i).c_str());
         printf("\n");
     }
     return 0;
@@ -4879,6 +4931,7 @@ int main(int argc, char** argv) {
     if (!strcmp(cmd, "game-profile") && argc >= 3) return cmd_game_profile(argc, argv);
     if (!strcmp(cmd, "table-corpus")) return cmd_table_corpus(argc, argv);
     if (!strcmp(cmd, "rpgmaker-save")) return cmd_rpgmaker_save(argc, argv);
+    if (!strcmp(cmd, "rpgmaker-archive")) return cmd_rpgmaker_archive(argc, argv);
     if (!strcmp(cmd, "gamemaker-data")) return cmd_gamemaker_data(argc, argv);
     if (!strcmp(cmd, "re-engine")) return cmd_re_engine(argc, argv);
     if (!strcmp(cmd, "pe-info")) return cmd_pe_info(argc, argv);

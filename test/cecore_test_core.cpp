@@ -34,6 +34,7 @@
 #include "analysis/python_reader.hpp"
 #include "analysis/luajit_reader.hpp"
 #include "core/rpgmaker_save.hpp"
+#include "core/rgss_archive.hpp"
 #include "core/gamemaker_data.hpp"
 #include "core/json.hpp"
 #include "scripting/lua_engine.hpp"
@@ -9467,4 +9468,381 @@ void test_crash_report() {
     printf("  a crash writes its report, ends as the signal would, and is offered once: %s\n", written && once ? "OK" : "FAILED");
     if (!written && report) printf("%s\n", report->text.c_str());
 #endif
+}
+
+// Ruby Marshal 4.8 written by hand here, so the reader is checked against
+// the format and not against its own writer.
+namespace {
+struct MarshalBytes {
+    std::string out;
+    std::vector<std::string> symbols;
+    MarshalBytes& raw(const std::string& s) { out += s; return *this; }
+    MarshalBytes& num(int64_t x) {   // Ruby's w_long
+        if (x == 0) out += char(0);
+        else if (x > 0 && x < 123) out += char(x + 5);
+        else if (x < 0 && x > -124) out += char((x - 5) & 0xff);
+        else {
+            std::string b;
+            int i = 1;
+            for (; i <= 4; ++i) {
+                b += char(x & 0xff);
+                x >>= 8;
+                if (x == 0 || x == -1) break;
+            }
+            out += char(x == 0 ? i : -i);
+            out += b;
+        }
+        return *this;
+    }
+    MarshalBytes& sym(const std::string& s) {
+        for (size_t i = 0; i < symbols.size(); ++i) if (symbols[i] == s) { out += ';'; return num(int64_t(i)); }
+        symbols.push_back(s);
+        out += ':';
+        num(int64_t(s.size()));
+        out += s;
+        return *this;
+    }
+    MarshalBytes& i(int64_t x) { out += 'i'; return num(x); }
+    MarshalBytes& str(const std::string& s) {   // a UTF-8 string, as Ruby 1.9 writes it
+        out += "I\"";
+        num(int64_t(s.size()));
+        out += s;
+        num(1);
+        sym("E");
+        out += 'T';
+        return *this;
+    }
+    MarshalBytes& obj(const std::string& cls, int ivars) { out += 'o'; sym(cls); return num(ivars); }
+};
+}  // namespace
+
+void test_rpgmaker_ruby_saves() {
+    printf("\n── Test: RPG Maker XP, VX and VX Ace saves (Ruby Marshal) ──\n");
+    // A VX Ace save (DataManager.save_game): the header, then the contents.
+    MarshalBytes h;
+    h.raw("\x04\x08{").num(2).sym("characters").raw("[").num(0).sym("playtime_s").str("00:01:00");
+    MarshalBytes c;
+    c.raw("\x04\x08{").num(8);
+    c.sym("system").obj("Game_System", 1).sym("@frames_on_save").i(3600);
+    c.sym("switches").obj("Game_Switches", 1).sym("@data").raw("[").num(4).raw("0TFT");
+    c.sym("variables").obj("Game_Variables", 1).sym("@data").raw("[").num(3).raw("0").i(0).i(42);
+    // The actor's name is linked again below as the party's leader name (object 9:
+    // the contents hash 0, system 1, switches 2, its array 3, variables 4, its
+    // array 5, actors 6, its array 7, the actor 8, the name 9).
+    c.sym("actors").obj("Game_Actors", 1).sym("@data").raw("[").num(2).raw("0");
+    c.obj("Game_Actor", 6).sym("@actor_id").i(1).sym("@name").str("Eric").sym("@level").i(5).sym("@hp").i(300)
+        .sym("@mp").i(40).sym("@tp").raw("f").num(3).raw("0.0");
+    c.sym("party").obj("Game_Party", 6).sym("@gold").i(1234).sym("@steps").i(70000).sym("@actors").raw("[").num(1).i(1);
+    c.sym("@items").raw("{").num(2).i(1).i(3).i(5).i(1).sym("@weapons").raw("{").num(0).sym("@leader").raw("@").num(9);
+    c.sym("map").obj("Game_Map", 2).sym("@map_id").i(3).sym("@tiles").raw("u").sym("Table").num(4).raw("\x01\x02\x03\x04");
+    c.sym("player").obj("Game_Player", 2).sym("@x").i(7).sym("@y").i(-300);
+    c.sym("timer").raw("0");
+    const std::string bytes = h.out + c.out;
+
+    std::string error;
+    auto save = ce::parseRpgMakerSave(bytes, &error);
+    const auto s = save ? ce::summarizeRpgMakerSave(*save) : ce::RpgMakerSummary{};
+    const bool read = save && save->format == ce::RpgMakerSaveFormat::VXAce && s.gold == 1234 && s.steps == 70000 &&
+                      s.actors.size() == 1 && s.actors[0].id == 1 && s.actors[0].name == "Eric" && s.actors[0].level == 5 &&
+                      s.actors[0].hp == 300 && s.actors[0].mp == 40 && s.partyMembers == std::vector<int>{1} &&
+                      s.items.size() == 2 && s.items[1] == std::make_pair(5, int64_t(1)) && s.switchesOn == std::vector<int>{1, 3} &&
+                      s.variables.size() == 1 && s.variables[0].first == 2 && s.mapId == 3 && s.playerX == 7 && s.playerY == -300 &&
+                      s.playtimeFrames == 3600;
+    printf("  a VX Ace save read into gold, actors, items, switches, variables, map: %s\n", read ? "OK" : "FAILED");
+    if (!save) printf("    %s\n", error.c_str());
+
+    const auto* leader = save ? ce::rpgMakerValue(*save, "party._leader") : nullptr;
+    const auto* playtime = save ? ce::rpgMakerValue(*save, "header.playtime_s") : nullptr;
+    const auto* tiles = save ? ce::rpgMakerValue(*save, "map._tiles") : nullptr;
+    const bool shown = leader && leader->isString() && leader->stringValue == "Eric" && playtime && playtime->stringValue == "00:01:00" &&
+                       tiles && tiles->getString("@class") == "Table" && tiles->getInt("@bytes") == 4 &&
+                       ce::rpgMakerFormatName(save->format) == "RPG Maker VX Ace";
+    printf("  a linked object, the header and a Table are shown by path: %s\n", shown ? "OK" : "FAILED");
+
+    const bool same = save && ce::writeRpgMakerSave(*save) == bytes;
+    printf("  written again byte for byte: %s\n", same ? "OK" : "FAILED");
+
+    bool set = save && ce::setRpgMakerValue(*save, "party._gold", "999999", &error) &&
+               ce::setRpgMakerValue(*save, "actors._data.1._hp", "9999", &error) &&
+               ce::setRpgMakerValue(*save, "actors._data.1._name", "\"Wolf\"", &error) &&
+               ce::setRpgMakerValue(*save, "actors._data.1._tp", "50.5", &error) &&
+               ce::setRpgMakerValue(*save, "switches._data.2", "true", &error) &&
+               ce::setRpgMakerValue(*save, "variables._data.6", "7", &error) &&
+               ce::setRpgMakerValue(*save, "party._items.9", "99", &error) &&
+               ce::setRpgMakerValue(*save, "player._y", "-2147483648", &error);
+    if (!set) printf("    %s\n", error.c_str());
+    // Refused: what would add objects (and so move the links after them) or change a value's kind.
+    set = set && !ce::setRpgMakerValue(*save, "party._gold", "2147483648") && !ce::setRpgMakerValue(*save, "party._gold", "1.5") &&
+          !ce::setRpgMakerValue(*save, "party._gold", "\"a lot\"") && !ce::setRpgMakerValue(*save, "variables._data.8", "\"text\"") &&
+          !ce::setRpgMakerValue(*save, "actors._data.1._name", "5") && !ce::setRpgMakerValue(*save, "map._tiles", "1") &&
+          !ce::setRpgMakerValue(*save, "party._nothing", "1") && !ce::setRpgMakerValue(*save, "nowhere._x", "1");
+    auto again = save ? ce::parseRpgMakerSave(ce::writeRpgMakerSave(*save), &error) : std::nullopt;
+    const auto a = again ? ce::summarizeRpgMakerSave(*again) : ce::RpgMakerSummary{};
+    const auto* tp = again ? ce::rpgMakerValue(*again, "actors._data.1._tp") : nullptr;
+    const auto* leaderAfter = again ? ce::rpgMakerValue(*again, "party._leader") : nullptr;
+    const auto* gap = again ? ce::rpgMakerValue(*again, "variables._data.4") : nullptr;
+    const bool changed = set && again && a.gold == 999999 && a.actors.size() == 1 && a.actors[0].hp == 9999 &&
+                         a.actors[0].name == "Wolf" && tp && tp->stringValue == "50.5" && a.switchesOn == std::vector<int>{1, 2, 3} &&
+                         a.variables.size() == 2 && a.variables[1] == std::make_pair(6, std::string("7")) && gap && gap->isNull() &&
+                         a.items.size() == 3 && a.playerY == -2147483648LL && leaderAfter && leaderAfter->stringValue == "Wolf";
+    printf("  values changed (a link follows its object) and others refused: %s\n", changed ? "OK" : "FAILED");
+
+    // XP writes twelve dumps one after another (strings as Ruby 1.8 writes
+    // them, without an encoding); RPG Maker's data files are one dump.
+    std::string xp;
+    for (int part = 0; part < 12; ++part) {
+        MarshalBytes p;
+        p.raw("\x04\x08");
+        if (part == 0) p.raw("[").num(0);
+        else if (part == 1) p.i(7200);
+        else if (part == 7) p.obj("Game_Actors", 1).sym("@data").raw("[").num(2).raw("0")
+                                .obj("Game_Actor", 3).sym("@actor_id").i(1).sym("@name").raw("\"").num(6).raw("Aluxes").sym("@sp").i(12);
+        else if (part == 8) p.obj("Game_Party", 2).sym("@gold").i(50).sym("@actors").raw("[").num(0);
+        else p.raw("0");
+        xp += p.out;
+    }
+    auto xpSave = ce::parseRpgMakerSave(xp, &error);
+    const auto x = xpSave ? ce::summarizeRpgMakerSave(*xpSave) : ce::RpgMakerSummary{};
+    const bool xpRead = xpSave && xpSave->format == ce::RpgMakerSaveFormat::XP && x.gold == 50 && x.playtimeFrames == 7200 &&
+                        x.actors.size() == 1 && x.actors[0].name == "Aluxes" && x.actors[0].mp == 12 &&
+                        ce::writeRpgMakerSave(*xpSave) == xp && ce::setRpgMakerValue(*xpSave, "party._gold", "5000") &&
+                        ce::summarizeRpgMakerSave(*xpSave).gold == 5000;
+    printf("  an XP save (twelve dumps, SP for MP) read, written again and changed: %s\n", xpRead ? "OK" : "FAILED");
+
+    // VX: fourteen dumps, the party the eleventh.
+    std::string vx;
+    for (int part = 0; part < 14; ++part) {
+        MarshalBytes p;
+        p.raw("\x04\x08");
+        if (part == 0) p.raw("[").num(0);
+        else if (part == 1) p.i(60);
+        else if (part == 10) p.obj("Game_Party", 1).sym("@gold").i(8);
+        else p.raw("0");
+        vx += p.out;
+    }
+    auto vxSave = ce::parseRpgMakerSave(vx, &error);
+    const bool vxRead = vxSave && vxSave->format == ce::RpgMakerSaveFormat::VX && ce::summarizeRpgMakerSave(*vxSave).gold == 8 &&
+                        ce::setRpgMakerValue(*vxSave, "party._gold", "80") && ce::parseRpgMakerSave(ce::writeRpgMakerSave(*vxSave)) &&
+                        ce::summarizeRpgMakerSave(*ce::parseRpgMakerSave(ce::writeRpgMakerSave(*vxSave))).gold == 80;
+    printf("  a VX save (fourteen dumps) read and changed: %s\n", vxRead ? "OK" : "FAILED");
+
+    MarshalBytes db;
+    db.raw("\x04\x08[").num(2).raw("0").obj("RPG::Actor", 1).sym("@name").str("Ralph");
+    auto data = ce::parseRpgMakerSave(db.out, &error);
+    const auto* name = data ? ce::rpgMakerValue(*data, "0.1._name") : nullptr;
+    const bool dataRead = data && data->format == ce::RpgMakerSaveFormat::RubyData && name && name->stringValue == "Ralph";
+    printf("  a data file (Actors.rvdata2) read by part: %s\n", dataRead ? "OK" : "FAILED");
+
+    // Broken data: cut anywhere, a count past the end, a link to nothing, deep nesting.
+    bool refuses = true;
+    for (size_t cut = 2; cut < bytes.size(); cut += 7)
+        if (ce::parseRpgMakerSave(bytes.substr(0, cut))) refuses = refuses && cut == h.out.size();   // the header alone is whole
+    refuses = refuses && !ce::parseRpgMakerSave(std::string("\x04\x08[\x7f", 4)) && !ce::parseRpgMakerSave(std::string("\x04\x08@\x06", 4)) &&
+              !ce::parseRpgMakerSave(std::string("\x04\x08;\x00", 4)) && !ce::parseRpgMakerSave(std::string("\x04\x08X", 3)) &&
+              !ce::parseRpgMakerSave("\x04\x08" + std::string(100000, '[')) &&
+              !ce::parseRpgMakerSave(std::string("\x04\x08i\x00\x04\x07", 6));
+    printf("  broken Ruby data is refused: %s\n", refuses ? "OK" : "FAILED");
+}
+
+// Archives packed here by the format's description, not by the reader.
+namespace {
+void putU32(std::string& out, uint32_t v) {
+    for (int i = 0; i < 4; ++i) out += char((v >> (8 * i)) & 0xff);
+}
+std::string xorStream(const std::string& data, uint32_t key) {
+    std::string out = data;
+    for (size_t i = 0; i < out.size(); i += 4) {
+        for (size_t j = 0; j < 4 && i + j < out.size(); ++j) out[i + j] = char(uint8_t(out[i + j]) ^ ((key >> (8 * j)) & 0xff));
+        key = key * 7 + 3;
+    }
+    return out;
+}
+std::string rgssadV1(const std::vector<std::pair<std::string, std::string>>& files) {
+    std::string out("RGSSAD\0\x01", 8);
+    uint32_t key = 0xDEADCAFE;
+    for (const auto& [name, data] : files) {
+        putU32(out, uint32_t(name.size()) ^ key);
+        key = key * 7 + 3;
+        for (char c : name) { out += char(uint8_t(c) ^ (key & 0xff)); key = key * 7 + 3; }
+        putU32(out, uint32_t(data.size()) ^ key);
+        key = key * 7 + 3;
+        out += xorStream(data, key);
+    }
+    return out;
+}
+std::string rgssadV3(const std::vector<std::pair<std::string, std::string>>& files, uint32_t seed) {
+    std::string out("RGSSAD\0\x03", 8);
+    putU32(out, seed);
+    const uint32_t key = seed * 9 + 3;
+    size_t index = 12 + 16;   // the end marker
+    for (const auto& f : files) index += 16 + f.first.size();
+    std::string data;
+    uint32_t fileKey = 0x1234567;
+    for (const auto& [name, bytes] : files) {
+        putU32(out, uint32_t(index + data.size()) ^ key);
+        putU32(out, uint32_t(bytes.size()) ^ key);
+        putU32(out, fileKey ^ key);
+        putU32(out, uint32_t(name.size()) ^ key);
+        for (size_t i = 0; i < name.size(); ++i) out += char(uint8_t(name[i]) ^ ((key >> (8 * (i % 4))) & 0xff));
+        data += xorStream(bytes, fileKey);
+        fileKey = fileKey * 3 + 11;
+    }
+    putU32(out, key);   // offset 0: the end
+    putU32(out, 0); putU32(out, 0); putU32(out, 0);
+    return out + data;
+}
+bool fileBytesEqual(const std::string& path, const std::string& bytes) {
+    std::ifstream in(path, std::ios::binary);
+    return in && std::string((std::istreambuf_iterator<char>(in)), {}) == bytes;
+}
+bool writeFile(const std::string& path, const std::string& bytes) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const bool ok = std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+    return std::fclose(f) == 0 && ok;
+}
+}  // namespace
+
+void test_rpgmaker_archives() {
+    printf("\n── Test: RPG Maker archives and the game's names ──\n");
+    MarshalBytes sys;
+    sys.raw("\x04\x08").obj("RPG::System", 3).sym("@game_title").str("Test Quest").sym("@variables").raw("[").num(3)
+        .str("").str("Gold Bars").str("Boss HP").sym("@switches").raw("[").num(2).str("").str("Door Open");
+    MarshalBytes items;
+    items.raw("\x04\x08[").num(3).raw("0").obj("RPG::Item", 1).sym("@name").str("Potion").obj("RPG::Item", 1).sym("@name").str("Ether");
+    const std::string seven = "seven b";   // a length that is not a multiple of four
+    const std::vector<std::pair<std::string, std::string>> vxAce = {
+        {"Data\\System.rvdata2", sys.out}, {"Data\\Items.rvdata2", items.out}, {"Graphics\\odd.png", seven}};
+    const std::string v3 = rgssadV3(vxAce, 0xCAFE);
+    std::string error;
+    auto a3 = ce::parseRgssArchive(v3, &error);
+    bool v3ok = a3 && a3->version == 3 && a3->entries.size() == 3 && a3->entries[2].name == "Graphics\\odd.png";
+    for (size_t i = 0; v3ok && i < vxAce.size(); ++i) v3ok = ce::rgssExtract(a3->entries[i], v3) == vxAce[i].second;
+    v3ok = v3ok && a3->find("data/items.RVDATA2") == &a3->entries[1] && !a3->find("Data/Nothing.rvdata2");
+    printf("  a VX Ace archive (version 3) listed and its files taken out: %s\n", v3ok ? "OK" : "FAILED");
+    if (!a3) printf("    %s\n", error.c_str());
+
+    const std::vector<std::pair<std::string, std::string>> xp = {{"Data\\System.rxdata", sys.out}, {"Data\\Items.rxdata", items.out},
+                                                                 {"Audio\\BGM\\a.mid", seven}};
+    const std::string v1 = rgssadV1(xp);
+    auto a1 = ce::parseRgssArchive(v1, &error);
+    bool v1ok = a1 && a1->version == 1 && a1->entries.size() == 3;
+    for (size_t i = 0; v1ok && i < xp.size(); ++i) v1ok = a1->entries[i].name == xp[i].first && ce::rgssExtract(a1->entries[i], v1) == xp[i].second;
+    printf("  an XP or VX archive (version 1) listed and its files taken out: %s\n", v1ok ? "OK" : "FAILED");
+
+    // The names, from an archive beside a save, from a Data folder, and from MV's www/data.
+    char dir[] = "/tmp/wolfce-rgss-XXXXXX";
+    bool fromArchive = false, fromFolder = false, fromMv = false, onDisk = false, none = false, agentRead = false, agentWrite = false, agentLinks = false;
+    std::string luaNames = "not run";
+    if (mkdtemp(dir)) {
+        const std::string root = dir;
+        const std::string packed = root + "/packed", plain = root + "/plain", mv = root + "/mv";
+        std::filesystem::create_directories(packed);
+        std::filesystem::create_directories(plain + "/Data");
+        std::filesystem::create_directories(mv + "/www/data");
+        std::filesystem::create_directories(mv + "/www/save");
+        writeFile(packed + "/Game.rgss3a", v3);
+        writeFile(packed + "/Save01.rvdata2", "not read here");
+        auto opened = ce::openRgssArchive(packed + "/Game.rgss3a", &error);
+        onDisk = opened && opened->entries.size() == 3 && ce::rgssExtract(*opened, opened->entries[2]) == seven;
+        auto n = ce::rpgMakerGameNames(packed + "/Save01.rvdata2", &error);
+        fromArchive = n && n->title == "Test Quest" && ce::rpgMakerName(n->variables, 1) == "Gold Bars" &&
+                      ce::rpgMakerName(n->variables, 2) == "Boss HP" && ce::rpgMakerName(n->switches, 1) == "Door Open" &&
+                      ce::rpgMakerName(n->items, 2) == "Ether" && ce::rpgMakerName(n->items, 9).empty() &&
+                      n->source == packed + "/Game.rgss3a";
+        if (!n) printf("    %s\n", error.c_str());
+        writeFile(plain + "/Data/System.rxdata", sys.out);
+        writeFile(plain + "/Data/Items.rxdata", items.out);
+        auto p = ce::rpgMakerGameNames(plain, &error);
+        fromFolder = p && p->title == "Test Quest" && ce::rpgMakerName(p->items, 1) == "Potion";
+        writeFile(mv + "/www/data/System.json", "{\"gameTitle\":\"MV Game\",\"variables\":[\"\",\"Score\"],\"switches\":[\"\",\"Lamp\"]}");
+        writeFile(mv + "/www/data/Items.json", "[null,{\"id\":1,\"name\":\"Herb\"}]");
+        auto m = ce::rpgMakerGameNames(mv + "/www/save/file1.rpgsave", &error);
+        fromMv = m && m->title == "MV Game" && ce::rpgMakerName(m->variables, 1) == "Score" && ce::rpgMakerName(m->switches, 1) == "Lamp" &&
+                 ce::rpgMakerName(m->items, 1) == "Herb";
+        none = !ce::rpgMakerGameNames(root, &error);
+
+        // The agents' tool: a VX Ace save beside the archive, read with its names, changed only with writes on.
+        MarshalBytes h, c;
+        h.raw("\x04\x08{").num(0);
+        c.raw("\x04\x08{").num(3);
+        c.sym("party").obj("Game_Party", 2).sym("@gold").i(10).sym("@items").raw("{").num(1).i(2).i(4);
+        c.sym("variables").obj("Game_Variables", 1).sym("@data").raw("[").num(2).raw("0").i(77);
+        c.sym("switches").obj("Game_Switches", 1).sym("@data").raw("[").num(2).raw("0T");
+        const std::string save = packed + "/Save01.rvdata2";
+        writeFile(save, h.out + c.out);
+        auto args = [](const std::string& text) { ce::json::Value v; ce::json::parse(text, v); return v; };
+        ce::AgentSessionOptions readOnly;
+        ce::AgentSession reader(readOnly);
+        auto r = reader.call("rpgmaker_save", args("{\"path\":\"" + save + "\",\"get\":[\"party._gold\"]}"));
+        const auto* items = r.content.get("items");
+        const auto* vars = r.content.get("variables");
+        const auto* on = r.content.get("switches_on");
+        const auto* values = r.content.get("values");
+        agentRead = !r.isError && r.content.getString("format") == "RPG Maker VX Ace" && r.content.getString("game") == "Test Quest" &&
+                    r.content.getInt("gold") == 10 && items && items->arrayValue.size() == 1 && items->arrayValue[0].getString("name") == "Ether" &&
+                    vars && vars->arrayValue.size() == 1 && vars->arrayValue[0].getString("name") == "Gold Bars" &&
+                    vars->arrayValue[0].getString("value") == "77" && on && on->arrayValue.size() == 1 &&
+                    on->arrayValue[0].getString("name") == "Door Open" && values && values->getString("party._gold") == "10";
+        auto refused = reader.call("rpgmaker_save", args("{\"path\":\"" + save + "\",\"set\":[\"party._gold=500\"]}"));
+        ce::AgentSessionOptions writable;
+        writable.allowWrites = true;
+        ce::AgentSession writer(writable);
+        auto bad = writer.call("rpgmaker_save", args("{\"path\":\"" + save + "\",\"set\":[\"party._gold=500\",\"party._gold=\\\"x\\\"\"]}"));
+        const bool untouched = ce::parseRpgMakerSave(h.out + c.out) && fileBytesEqual(save, h.out + c.out);
+        auto w = writer.call("rpgmaker_save", args("{\"path\":\"" + save + "\",\"set\":[\"party._gold=500\",\"switches._data.1=false\"]}"));
+        std::ifstream in(save, std::ios::binary);
+        const std::string after((std::istreambuf_iterator<char>(in)), {});
+        auto reread = ce::parseRpgMakerSave(after);
+        agentWrite = refused.isError && bad.isError && untouched && !w.isError && w.content.getInt("changed") == 2 && reread &&
+                     ce::summarizeRpgMakerSave(*reread).gold == 500 && ce::summarizeRpgMakerSave(*reread).switchesOn.empty() &&
+                     fileBytesEqual(save + ".bak", h.out + c.out) && !std::filesystem::exists(save + ".wolfce-new") &&
+                     ce::AgentChat::needsApproval("rpgmaker_save", args("{\"set\":[\"party._gold=1\"]}")) &&
+                     !ce::AgentChat::needsApproval("rpgmaker_save", args("{\"get\":[\"party._gold\"]}"));
+        // Through a link to the save, with a link left at the copy's name: the save behind the link
+        // changes, the link stays, and the file the planted link points at is not written.
+        {
+            const std::string link = root + "/link.rvdata2", outside = root + "/outside.txt";
+            writeFile(outside, "keep");
+            std::filesystem::create_symlink(save, link);
+            std::filesystem::remove(save + ".bak");
+            std::filesystem::create_symlink(outside, save + ".bak");
+            auto viaLink = writer.call("rpgmaker_save", args("{\"path\":\"" + link + "\",\"set\":[\"party._gold=77\"]}"));
+            std::ifstream again(save, std::ios::binary);
+            auto changed = ce::parseRpgMakerSave(std::string((std::istreambuf_iterator<char>(again)), {}));
+            agentLinks = !viaLink.isError && std::filesystem::is_symlink(link) && fileBytesEqual(outside, "keep") &&
+                         !std::filesystem::is_symlink(save + ".bak") && changed && ce::summarizeRpgMakerSave(*changed).gold == 77;
+            if (!agentLinks) printf("    %s\n", ce::json::dump(viaLink.content).c_str());
+        }
+        if (!agentRead) printf("    %s\n", ce::json::dump(r.content).c_str());
+        ce::LuaEngine lua;
+        luaNames = lua.execute("local n = rpgmakerGameNames('" + save + "')\n"
+            "assert(n.Title == 'Test Quest' and n.Variables[1] == 'Gold Bars' and n.Switches[1] == 'Door Open', 'names')\n"
+            "assert(n.Items[2] == 'Ether' and n.Items[9] == nil, 'items')\n"
+            "local files, version = rpgmakerArchive('" + packed + "/Game.rgss3a')\n"
+            "assert(version == 3 and #files == 3 and files[1].Name and files[3].Size == 7, 'archive')\n"
+            "local none, why = rpgmakerArchive('" + save + "') assert(none == nil and why, 'not an archive')\n"
+            "local no, err = rpgmakerGameNames('/no/such/folder') assert(no == nil and err, 'missing')\n");
+        if (!luaNames.empty()) printf("    %s\n", luaNames.c_str());
+        std::filesystem::remove_all(root);
+    }
+    printf("  an archive read from disk without reading it whole: %s\n", onDisk ? "OK" : "FAILED");
+    printf("  names of variables, switches and items from an archive beside a save: %s\n", fromArchive ? "OK" : "FAILED");
+    printf("  names from an XP Data folder and from MV's www/data, none elsewhere: %s\n", fromFolder && fromMv && none ? "OK" : "FAILED");
+    printf("  the agents' rpgmaker_save reads a save with the game's names: %s\n", agentRead ? "OK" : "FAILED");
+    printf("  and changes it only with writes on and the user's Allow, keeping a .bak: %s\n", agentWrite ? "OK" : "FAILED");
+    printf("  a change through a link writes the save behind it, never a planted link's target: %s\n", agentLinks ? "OK" : "FAILED");
+    printf("  the names and an archive's files from Lua: %s\n", luaNames.empty() ? "OK" : "FAILED");
+
+    bool refuses = !ce::parseRgssArchive("RGSSAD") && !ce::parseRgssArchive(std::string("RGSSAD\0\x02", 8)) &&
+                   !ce::parseRgssArchive("not an archive at all");
+    for (size_t cut = 9; cut < v3.size(); cut += 5) {
+        // Cut in the index: refused. Cut in the data: the index is whole, but a file past the end is refused.
+        refuses = refuses && !ce::parseRgssArchive(v3.substr(0, cut));
+    }
+    for (size_t cut = 9; cut < v1.size(); cut += 3) {
+        auto partial = ce::parseRgssArchive(v1.substr(0, cut));
+        refuses = refuses && (!partial || partial->entries.size() < 3);
+    }
+    printf("  cut and broken archives are refused: %s\n", refuses ? "OK" : "FAILED");
 }

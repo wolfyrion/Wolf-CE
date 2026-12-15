@@ -241,6 +241,8 @@ int main(int argc, char* argv[]) {
     test_python2_reader();
     test_luajit_reader();
     test_rpgmaker_saves();
+    test_rpgmaker_ruby_saves();
+    test_rpgmaker_archives();
     test_gamemaker_data();
     test_resident_ranges();
     test_lua_script_check();

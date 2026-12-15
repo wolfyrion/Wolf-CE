@@ -12,6 +12,7 @@ import json
 import os
 import re
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,15 @@ def main():
             tools = {t["name"] for t in rpc("tools/list")["result"]["tools"]}
             check("tools/list offers the scan, memory and table tools",
                   {"attach", "first_scan", "next_scan", "write", "set_frozen", "save_table"} <= tools, sorted(tools))
+
+            # An RPG Maker save, read and changed without a game (the fuzz seed, copied).
+            save = work / "Save01.rvdata2"
+            shutil.copy(pathlib.Path(__file__).resolve().parent.parent / "fuzz/corpus/ruby_marshal/vxace-save.rvdata2", save)
+            error, rpg = tool("rpgmaker_save", path=str(save), set=["party._gold=4321"])
+            error2, reread = tool("rpgmaker_save", path=str(save))
+            check("rpgmaker_save changes a VX Ace save and keeps a .bak",
+                  not error and rpg.get("changed") == 1 and not error2 and reread.get("gold") == 4321
+                  and (work / "Save01.rvdata2.bak").exists(), (rpg, reread))
 
             error, listed = tool("list_processes", filter="game")
             check("list_processes finds the game", not error and any(p["pid"] == game.pid for p in listed["processes"]), listed)

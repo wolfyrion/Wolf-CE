@@ -137,7 +137,7 @@ RpgMakerSaveWindow::RpgMakerSaveWindow(ce::ProcessHandle* process, QWidget* pare
     tree_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     tree_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed |
                            QAbstractItemView::SelectedClicked);
-    setEmptyHint(tree_, tr("Open an RPG Maker MV (www/save/*.rpgsave) or MZ (save/*.rmmzsave) save."));
+    setEmptyHint(tree_, tr("Open an RPG Maker MV (www/save/*.rpgsave), MZ (save/*.rmmzsave), XP (Save*.rxdata), VX (Save*.rvdata) or VX Ace (Save*.rvdata2) save."));
     connect(tree_, &QTreeWidget::itemChanged, this, &RpgMakerSaveWindow::edited);
     layout->addWidget(tree_, 1);
 
@@ -210,7 +210,7 @@ void RpgMakerSaveWindow::setStatus(const QString& text, bool error) {
 
 void RpgMakerSaveWindow::openDialog() {
     const QString path = QFileDialog::getOpenFileName(this, tr("Open an RPG Maker save"), QFileInfo(path_).absolutePath(),
-                                                      tr("RPG Maker saves (*.rpgsave *.rmmzsave);;All files (*)"));
+                                                      tr("RPG Maker saves (*.rpgsave *.rmmzsave *.rxdata *.rvdata *.rvdata2);;All files (*)"));
     if (!path.isEmpty()) openFile(path);
 }
 
@@ -222,12 +222,14 @@ bool RpgMakerSaveWindow::openFile(const QString& path) {
     auto save = ce::parseRpgMakerSave(bytes, &error);
     if (!save) { setStatus(tr("%1: %2").arg(QFileInfo(path).fileName(), QString::fromStdString(error)), true); return false; }
     save_ = std::move(save);
+    names_ = ce::rpgMakerGameNames(path.toStdString());
     path_ = path;
     modified_ = backedUp_ = false;
     fill();
     setWindowTitle(tr("RPG Maker Save Editor - %1").arg(QFileInfo(path).fileName()));
-    setStatus(tr("%1 save. Double-click a value to change it, then Save.")
-                  .arg(save_->format == ce::RpgMakerSaveFormat::MV ? "RPG Maker MV" : "RPG Maker MZ"));
+    setStatus(tr("%1 save%2. Double-click a value to change it, then Save.")
+                  .arg(QString::fromStdString(ce::rpgMakerFormatName(save_->format)),
+                       names_ && !names_->title.empty() ? tr(" of %1").arg(QString::fromStdString(names_->title)) : QString()));
     return true;
 }
 
@@ -270,26 +272,34 @@ void RpgMakerSaveWindow::fill() {
         value(actor, tr("Level"), base + "_level");
         value(actor, tr("HP"), base + "_hp");
         value(actor, tr("MP"), base + "_mp");
+        value(actor, tr("SP"), base + "_sp");   // XP
         value(actor, tr("TP"), base + "_tp");
     }
+    // "Item 5: Potion" when the game's data names it.
+    auto named = [&](const QString& label, const std::vector<std::string>* names, int id) {
+        const std::string n = names ? ce::rpgMakerName(*names, id) : std::string();
+        return n.empty() ? label : tr("%1: %2").arg(label, QString::fromStdString(n));
+    };
     auto counts = [&](const QString& title, const char* path, const QString& label,
-                      const std::vector<std::pair<int, int64_t>>& items) {
+                      const std::vector<std::pair<int, int64_t>>& items, const std::vector<std::string>* names) {
         if (items.empty()) return;
         auto* g = group(title);
-        for (const auto& [id, n] : items) value(g, label.arg(id), std::string(path) + "." + std::to_string(id));
+        for (const auto& [id, n] : items) value(g, named(label.arg(id), names, id), std::string(path) + "." + std::to_string(id));
     };
-    counts(tr("Items"), "party._items", tr("Item %1"), s.items);
-    counts(tr("Weapons"), "party._weapons", tr("Weapon %1"), s.weapons);
-    counts(tr("Armors"), "party._armors", tr("Armor %1"), s.armors);
+    counts(tr("Items"), "party._items", tr("Item %1"), s.items, names_ ? &names_->items : nullptr);
+    counts(tr("Weapons"), "party._weapons", tr("Weapon %1"), s.weapons, names_ ? &names_->weapons : nullptr);
+    counts(tr("Armors"), "party._armors", tr("Armor %1"), s.armors, names_ ? &names_->armors : nullptr);
     if (!s.variables.empty()) {
         auto* g = group(tr("Variables (set ones)"));
-        for (const auto& [i, text] : s.variables) value(g, tr("Variable %1").arg(i), "variables._data." + std::to_string(i));
+        for (const auto& [i, text] : s.variables)
+            value(g, named(tr("Variable %1").arg(i), names_ ? &names_->variables : nullptr, i), "variables._data." + std::to_string(i));
     }
     if (const auto* switches = ce::rpgMakerValue(*save_, "switches._data"); switches && switches->isArray()) {
         auto* g = group(tr("Switches"));
         g->setExpanded(false);
         for (size_t i = 1; i < switches->arrayValue.size() && i < 5000; ++i)
-            if (switches->arrayValue[i].isBool()) value(g, tr("Switch %1").arg(i), "switches._data." + std::to_string(i));
+            if (switches->arrayValue[i].isBool())
+                value(g, named(tr("Switch %1").arg(int(i)), names_ ? &names_->switches : nullptr, int(i)), "switches._data." + std::to_string(i));
     }
     filling_ = false;
 }

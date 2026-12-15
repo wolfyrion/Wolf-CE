@@ -3,7 +3,23 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
-## Unreleased
+## v2.2.20: RPG Maker XP, VX and VX Ace saves, with the games' own names (2026-12-15)
+
+- RPG Maker XP, VX and VX Ace saves (`Save1.rxdata`, `Save1.rvdata`,
+  `Save01.rvdata2`): `wolfce-cli rpgmaker-save`, the save editor and Lua's
+  `rpgmakerSave` read and change them with the same paths as MV and MZ
+  (`party._gold`, `actors._data.1._hp`), and write the rest of the file back
+  byte for byte. The games' own data files (`Actors.rvdata2`) read too.
+- RPG Maker saves are shown with the game's own names for their variables,
+  switches, items, weapons and armors ("Variable 2 (MiniMap Off)"), from
+  the game's data beside the save or in `--game`'s folder. New
+  `wolfce-cli rpgmaker-archive` lists an XP, VX or VX Ace archive
+  (`Game.rgssad`, `.rgss2a`, `.rgss3a`) and takes a file out of it.
+- Lua: `rpgmakerGameNames` (a game's names of variables, switches, items,
+  weapons, armors and actors) and `rpgmakerArchive` (an archive's files).
+- AI agents: the `rpgmaker_save` tool reads an RPG Maker save with the
+  game's names and changes it (writes enabled, the user's Allow in the AI
+  Assistant, the old save kept as `.bak`).
 
 ## v2.2.19: the Amiga, Stella and .NET games' classes from their files (2026-12-13)
 

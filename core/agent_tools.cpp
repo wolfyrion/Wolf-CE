@@ -12,6 +12,7 @@
 #include "analysis/appearance.hpp"
 #include "analysis/look_changes.hpp"
 #include "core/game_profile.hpp"
+#include "core/rpgmaker_save.hpp"
 #include "core/modding_guide.hpp"
 #include "analysis/il2cpp_bridge.hpp"
 #include "analysis/coreclr_dac.hpp"
@@ -57,6 +58,7 @@
 #include <charconv>
 #include <limits>
 #include <algorithm>
+#include <iterator>
 #include <functional>
 #include <cmath>
 #include <cstdio>
@@ -992,6 +994,19 @@ std::vector<AgentToolInfo> AgentSession::tools() {
                                      "hide their code, and files carried inside the table. Clean means nothing was found, "
                                      "not that the table is harmless.",
          schema({{"path", prop("string", "The table file (.CT or .wce)")}}, {"path"})},
+        {"rpgmaker_save", "Read an RPG Maker save file (MV .rpgsave, MZ .rmmzsave, XP .rxdata, VX .rvdata, VX Ace .rvdata2) "
+                          "without the game: gold, party, actors, items, set variables and switches that are on, named as the "
+                          "game names them when its data is beside the save. get reads values by path (party._gold, "
+                          "variables._data.12, actors._data.1._hp); set changes them (\"party._gold=99999\") and writes the "
+                          "save, keeping the old one as .bak (needs writes enabled; close the game or load the save again after).",
+         schema({{"path", prop("string", "The save file")},
+                 {"get", Value::object().set("type", Value::string("array")).set("items", Value::object().set("type", Value::string("string")))
+                             .set("description", Value::string("Paths to read"))},
+                 {"set", Value::object().set("type", Value::string("array")).set("items", Value::object().set("type", Value::string("string")))
+                             .set("description", Value::string("Changes as path=JSON value: party._gold=500, switches._data.3=true, "
+                                                               "actors._data.1._name=\"Wolf\""))},
+                 {"game", prop("string", "The game's folder, when its data is not beside the save")}},
+                {"path"})},
         {"save_table", "Save the cheat table to a .wce (Wolf CE), .CT (Cheat Engine) or .json file the user can open later.",
          schema({{"path", prop("string", "File path ending in .wce, .CT or .json")},
                  {"overwrite", prop("boolean", "Replace an existing file (default false)")}},
@@ -1054,6 +1069,106 @@ std::optional<AgentToolResult> AgentSession::callProcessTool(Call& call) {
     State& s = call.s;
     const std::string& name = call.name;
     const json::Value& args = call.args;
+    // Needs no game: a save file.
+    if (name == "rpgmaker_save") {
+        const std::string path = argString(args, "path");
+        if (path.empty() || path.find('\0') != std::string::npos) return fail("path must name a save file");
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(path, ec)) return fail("no save file at " + path);
+        if (std::filesystem::file_size(path, ec) > (uintmax_t(64) << 20)) return fail("the file is larger than 64 MiB");
+        std::string bytes;
+        {
+            std::ifstream in(path, std::ios::binary);
+            bytes.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        std::string error;
+        auto save = parseRpgMakerSave(bytes, &error);
+        if (!save) return fail(path + ": " + error);
+        auto strings = [&](const char* key) {
+            std::vector<std::string> out;
+            if (const Value* list = args.get(key); list && list->isArray())
+                for (const auto& v : list->arrayValue) if (v.isString() && out.size() < 200) out.push_back(v.stringValue);
+            return out;
+        };
+        const auto gets = strings("get"), sets = strings("set");
+        Value out = Value::object().set("format", Value::string(rpgMakerFormatName(save->format)));
+        if (!sets.empty()) {
+            if (!s.options.allowWrites) return fail("changing a save needs writes enabled; the user must start the server with --allow-writes");
+            for (const auto& assignment : sets) {
+                const auto eq = assignment.find('=');
+                if (eq == std::string::npos) return fail("set " + assignment + ": write path=value");
+                if (!setRpgMakerValue(*save, assignment.substr(0, eq), assignment.substr(eq + 1), &error))
+                    return fail("set " + assignment + ": " + error + " (nothing was written)");
+            }
+            // The save itself, not a link to it, is replaced; the copy and the new file are
+            // never written through a link someone left at their names.
+            const std::string real = std::filesystem::canonical(path, ec).string();
+            if (ec || real.empty()) return fail("cannot resolve " + path + " (nothing was written)");
+            const std::string backup = real + ".bak", temp = real + ".wolfce-new";
+            for (const auto& other : {backup, temp})
+                if (std::filesystem::is_symlink(std::filesystem::symlink_status(other, ec))) std::filesystem::remove(other, ec);
+            std::filesystem::copy_file(real, backup, std::filesystem::copy_options::overwrite_existing, ec);
+            if (ec) return fail("cannot keep a copy as " + backup + " (nothing was written)");
+            std::filesystem::remove(temp, ec);
+            {
+                std::ofstream o(temp, std::ios::binary | std::ios::trunc);
+                o << writeRpgMakerSave(*save);
+                if (!o) { std::filesystem::remove(temp, ec); return fail("cannot write " + path); }
+            }
+            std::filesystem::permissions(temp, std::filesystem::status(real, ec).permissions(), ec);
+            std::filesystem::rename(temp, real, ec);
+            if (ec) { std::filesystem::remove(temp, ec); return fail("cannot replace " + path); }
+            out.set("changed", Value::number(static_cast<uint64_t>(sets.size()))).set("backup", Value::string(backup));
+        }
+        if (!gets.empty()) {
+            Value values = Value::object();
+            for (const auto& g : gets) {
+                const Value* v = rpgMakerValue(*save, g);
+                std::string text = v ? json::dump(*v) : "null";
+                if (text.size() > 2000) text = text.substr(0, 2000) + "...";
+                values.set(g, v ? Value::string(text) : Value());
+            }
+            out.set("values", std::move(values));
+        }
+        const auto sum = summarizeRpgMakerSave(*save);
+        const std::string game = argString(args, "game");
+        const auto names = rpgMakerGameNames(game.empty() ? path : game);
+        auto named = [](Value item, const std::vector<std::string>* list, int id) {
+            const std::string n = list ? rpgMakerName(*list, id) : std::string();
+            if (!n.empty()) item.set("name", Value::string(n.substr(0, 200)));
+            return item;
+        };
+        if (names && !names->title.empty()) out.set("game", Value::string(names->title.substr(0, 200)));
+        if (sum.gold) out.set("gold", Value::number(*sum.gold));
+        Value actors = Value::array();
+        for (size_t i = 0; i < sum.actors.size() && i < 20; ++i) {
+            const auto& a = sum.actors[i];
+            actors.push(Value::object().set("id", Value::number(a.id)).set("name", Value::string(a.name.substr(0, 200)))
+                                       .set("level", Value::number(a.level)).set("hp", Value::number(a.hp)).set("mp", Value::number(a.mp))
+                                       .set("path", Value::string("actors._data." + std::to_string(a.id))));
+        }
+        out.set("actors", std::move(actors));
+        auto counts = [&](const char* key, const char* base, const std::vector<std::pair<int, int64_t>>& list, const std::vector<std::string>* n) {
+            Value items = Value::array();
+            for (size_t i = 0; i < list.size() && i < 100; ++i)
+                items.push(named(Value::object().set("id", Value::number(list[i].first)).set("count", Value::number(list[i].second))
+                                                .set("path", Value::string(std::string(base) + "." + std::to_string(list[i].first))), n, list[i].first));
+            out.set(key, std::move(items));
+        };
+        counts("items", "party._items", sum.items, names ? &names->items : nullptr);
+        counts("weapons", "party._weapons", sum.weapons, names ? &names->weapons : nullptr);
+        counts("armors", "party._armors", sum.armors, names ? &names->armors : nullptr);
+        Value vars = Value::array();
+        for (size_t i = 0; i < sum.variables.size() && i < 200; ++i)
+            vars.push(named(Value::object().set("id", Value::number(sum.variables[i].first)).set("value", Value::string(sum.variables[i].second.substr(0, 200))),
+                            names ? &names->variables : nullptr, sum.variables[i].first));
+        out.set("variables", std::move(vars)).set("variables_set", Value::number(static_cast<uint64_t>(sum.variables.size())));
+        Value sw = Value::array();
+        for (size_t i = 0; i < sum.switchesOn.size() && i < 200; ++i)
+            sw.push(named(Value::object().set("id", Value::number(sum.switchesOn[i])), names ? &names->switches : nullptr, sum.switchesOn[i]));
+        out.set("switches_on", std::move(sw)).set("paths", Value::string("variables._data.<id>, switches._data.<id>, party._items.<id>"));
+        return ok(std::move(out));
+    }
     // Needs no game: the guide is the same for every one.
     if (name == "modding_guide") {
         const std::string wanted = argString(args, "section");

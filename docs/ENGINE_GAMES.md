@@ -85,7 +85,7 @@ game.
 | Game | Engine | Checked |
 |---|---|---|
 | Abathor | GameMaker, compiled to C++ (YYC), bytecode 17 | files (2026-12-13, `wolfce-cli gamemaker-data`): version 2.0.0.0, 947 objects, 69 rooms, 8,433 scripts; a compiled game keeps no variable names in `data.win`, so values are found by scanning; not running |
-| Elements of Power | RPG Maker VX Ace (`Game.rgss3a`) | files: the engine is named; its saves are Ruby data, which Wolf CE does not read (`rpgmaker-save` reads MV and MZ saves); not running |
+| Elements of Power | RPG Maker VX Ace (`Game.rgss3a`) | files: the engine is named; its saves are Ruby data, which `rpgmaker-save` reads since 13 December 2026: all 301 data files of `Game.rgss3a` read and written back byte for byte, and `rpgmaker-archive` takes the same 301 out of it (630 files in all), an actor's name and level changed (the database's title is "Destiny Warriors: The Way of the Ninja"); no save yet to try; not running |
 
 ## RE Engine
 

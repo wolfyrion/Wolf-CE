@@ -259,6 +259,12 @@ scan misses. Game Engines > GameMaker data... has the same for GameMaker games,
 searching only GameMaker's own numbers. See [RPG Maker](RPGMAKER.md) and
 [GameMaker](GAMEMAKER.md).
 
+The save editor (and `wolfce-cli rpgmaker-save`) opens the saves of RPG
+Maker MV, MZ, XP (`Save1.rxdata`), VX (`Save1.rvdata`) and VX Ace
+(`Save01.rvdata2`) with no game running: gold, the party, items, variables
+and switches, changed in place, named as the game names them when its data
+is beside the save.
+
 ## Inject a library
 
 Process > Inject Library... loads a shared library (`.so`) of your choice

@@ -780,8 +780,9 @@ Each has its own page; the Lua functions in short:
   ([USER_GUIDE.md](USER_GUIDE.md#class-names-from-rtti)).
 - Ren'Py and Python: `pythonModules`, `pythonVariables`, `pythonSetValue` ([RENPY.md](RENPY.md)).
 - LÖVE, Defold and other LuaJIT games: `luajitVariables`, `luajitSetValue` ([LUAJIT.md](LUAJIT.md)).
-- RPG Maker MV/MZ: `rpgmakerSave`, `rpgmakerSaveValue`, `rpgmakerFindValue`,
-  `rpgmakerWriteValue` ([RPGMAKER.md](RPGMAKER.md)).
+- RPG Maker: `rpgmakerSave`, `rpgmakerSaveValue` (MV, MZ, XP, VX, VX Ace
+  saves), `rpgmakerGameNames`, `rpgmakerArchive`, and in a running MV or MZ
+  game `rpgmakerFindValue`, `rpgmakerWriteValue` ([RPGMAKER.md](RPGMAKER.md)).
 - GameMaker: `gamemakerData`, `gamemakerFindValue` ([GAMEMAKER.md](GAMEMAKER.md)).
 - Java: `javaClasses`, `javaCommand`, `javaFields`, `javaObjects`,
   `javaSetField`, `javaFreeze`, `javaUnfreeze` ([JAVA.md](JAVA.md)).

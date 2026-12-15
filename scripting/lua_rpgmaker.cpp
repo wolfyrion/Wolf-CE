@@ -1,10 +1,14 @@
-// RPG Maker MV and MZ saves from Lua (Wolf CE's own functions), over
+// RPG Maker MV, MZ, XP, VX and VX Ace saves from Lua (Wolf CE's own functions), over
 // core/rpgmaker_save. Reading only: changing a save is wolfce-cli
 // rpgmaker-save's job, as table Lua does not write files.
 //
-//   rpgmakerSave(file)               {Format, Gold, Party, Actors, Items, Weapons, Armors,
+//   rpgmakerSave(file)               {Format ("MV", "MZ", "XP", "VX", "VX Ace", "data"), Gold, Party, Actors, Items, Weapons, Armors,
 //                                    Variables, Switches, MapId}, or nil and why
 //   rpgmakerSaveValue(file, path)    the value at a path ("party._gold") as JSON text, or nil
+//   rpgmakerGameNames(saveOrFolder)  {Title, Source, Variables, Switches, Items, Weapons, Armors,
+//                                    Actors} (each by id) from the game's data, or nil and why
+//   rpgmakerArchive(file)            an XP, VX or VX Ace archive's files {Name, Size} and its
+//                                    version, or nil and why
 //
 //   gamemakerData(file)              a GameMaker data.win's {Name, DisplayName, Version, Objects,
 //                                    Rooms, Scripts, Globals, InstanceVariables}, or nil and why
@@ -46,6 +50,7 @@
 //
 // The file is read under the table's file rules.
 #include "core/rpgmaker_save.hpp"
+#include "core/rgss_archive.hpp"
 #include <mutex>
 #include <optional>
 #include "core/gamemaker_data.hpp"
@@ -67,6 +72,7 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <expected>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -103,7 +109,7 @@ int l_rpgmakerSave(lua_State* L) {
     if (!save) return 2;
     const auto s = summarizeRpgMakerSave(*save);
     lua_newtable(L);
-    lua_pushstring(L, save->format == RpgMakerSaveFormat::MV ? "MV" : "MZ"); lua_setfield(L, -2, "Format");
+    lua_pushstring(L, rpgMakerFormatName(save->format, true).c_str()); lua_setfield(L, -2, "Format");
     if (s.gold) { lua_pushinteger(L, *s.gold); lua_setfield(L, -2, "Gold"); }
     if (s.mapId) { lua_pushinteger(L, *s.mapId); lua_setfield(L, -2, "MapId"); }
     lua_newtable(L);
@@ -143,6 +149,54 @@ int l_rpgmakerSaveValue(lua_State* L) {
     const std::string text = json::dump(*v);
     lua_pushlstring(L, text.data(), text.size());
     return 1;
+}
+
+// A list of the game's names by id (the id as the key; ids without a name left out).
+void pushNamesById(lua_State* L, const std::vector<std::string>& names, const char* field) {
+    lua_newtable(L);
+    for (size_t i = 0; i < names.size(); ++i)
+        if (!names[i].empty()) { lua_pushstring(L, names[i].c_str()); lua_rawseti(L, -2, static_cast<lua_Integer>(i)); }
+    lua_setfield(L, -2, field);
+}
+
+int l_rpgmakerGameNames(lua_State* L) {
+    const char* where = luaL_checkstring(L, 1);
+    // The names are read beside the save: its folder and the one above (MV's www/data).
+    std::error_code ec;
+    std::filesystem::path dir = where;
+    if (!std::filesystem::is_directory(dir, ec)) dir = dir.parent_path();
+    checkLuaFileRead(L, dir.string().c_str());
+    checkLuaFileRead(L, (dir.parent_path() / "data").string().c_str());
+    std::string error;
+    auto names = rpgMakerGameNames(where, &error);
+    if (!names) { lua_pushnil(L); lua_pushstring(L, error.c_str()); return 2; }
+    lua_newtable(L);
+    lua_pushstring(L, names->title.c_str()); lua_setfield(L, -2, "Title");
+    lua_pushstring(L, names->source.c_str()); lua_setfield(L, -2, "Source");
+    pushNamesById(L, names->variables, "Variables");
+    pushNamesById(L, names->switches, "Switches");
+    pushNamesById(L, names->items, "Items");
+    pushNamesById(L, names->weapons, "Weapons");
+    pushNamesById(L, names->armors, "Armors");
+    pushNamesById(L, names->actors, "Actors");
+    return 1;
+}
+
+int l_rpgmakerArchive(lua_State* L) {
+    const char* file = luaL_checkstring(L, 1);
+    checkLuaFileRead(L, file);
+    std::string error;
+    auto archive = openRgssArchive(file, &error);
+    if (!archive) { lua_pushnil(L); lua_pushstring(L, error.c_str()); return 2; }
+    lua_createtable(L, static_cast<int>(archive->entries.size()), 0);
+    for (size_t i = 0; i < archive->entries.size(); ++i) {
+        lua_newtable(L);
+        lua_pushstring(L, archive->entries[i].name.c_str()); lua_setfield(L, -2, "Name");
+        lua_pushinteger(L, archive->entries[i].size); lua_setfield(L, -2, "Size");
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    lua_pushinteger(L, archive->version);
+    return 2;
 }
 
 void pushNames(lua_State* L, const std::vector<std::string>& names, const char* field) {
@@ -567,6 +621,8 @@ void registerRpgMakerBindings(lua_State* L) {
     lua_register(L, "gamemakerData", l_gamemakerData);
     lua_register(L, "rpgmakerSave", l_rpgmakerSave);
     lua_register(L, "rpgmakerSaveValue", l_rpgmakerSaveValue);
+    lua_register(L, "rpgmakerGameNames", l_rpgmakerGameNames);
+    lua_register(L, "rpgmakerArchive", l_rpgmakerArchive);
 }
 
 } // namespace ce::lua_detail

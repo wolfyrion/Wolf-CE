@@ -106,6 +106,7 @@ private:
     std::vector<ce::V8SmiPlace> places_;
     ValueSearchPanel* valueSearch_ = nullptr;
     std::optional<ce::RpgMakerSave> save_;
+    std::optional<ce::RpgMakerNames> names_;   // the game's names beside the save
     QString path_;
     bool modified_ = false, backedUp_ = false, filling_ = false;
     QTreeWidget* tree_;

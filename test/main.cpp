@@ -243,6 +243,7 @@ int main(int argc, char* argv[]) {
     test_rpgmaker_saves();
     test_rpgmaker_ruby_saves();
     test_rpgmaker_archives();
+    test_bethesda_plugins();
     test_gamemaker_data();
     test_resident_ranges();
     test_lua_script_check();

@@ -5,6 +5,8 @@
 #include "analysis/re_engine.hpp"
 #include "analysis/red4_types.hpp"
 #include "analysis/redscripts.hpp"
+#include "analysis/decima_types.hpp"
+#include "analysis/idtech_types.hpp"
 #include "analysis/rtti.hpp"
 #include "analysis/unity_player.hpp"
 #include "core/value_finder.hpp"
@@ -13,6 +15,7 @@
 #include "analysis/look_changes.hpp"
 #include "core/game_profile.hpp"
 #include "core/rpgmaker_save.hpp"
+#include "core/bethesda_plugin.hpp"
 #include "core/modding_guide.hpp"
 #include "analysis/il2cpp_bridge.hpp"
 #include "analysis/coreclr_dac.hpp"
@@ -69,6 +72,7 @@
 #include <csignal>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <sys/stat.h>
 #include <thread>
@@ -994,6 +998,36 @@ std::vector<AgentToolInfo> AgentSession::tools() {
                                      "hide their code, and files carried inside the table. Clean means nothing was found, "
                                      "not that the table is harmless.",
          schema({{"path", prop("string", "The table file (.CT or .wce)")}}, {"path"})},
+        {"decima_classes", "In a Decima game (Horizon Zero Dawn): the engine's classes from the type records in the game's "
+                           "program file, without the game running: by part of their name (find) with each one's size and "
+                           "base classes, or one class by its whole name (class) with its fields, their types and their "
+                           "offsets in an object, the base classes' fields included. Only the fields the engine saves or "
+                           "shows in its editor are named. Read only.",
+         schema({{"program", prop("string", "The game's .exe (without it: the program of the attached game)")},
+                 {"find", prop("string", "Part of a class name, for example player")},
+                 {"class", prop("string", "A class's whole name, for its fields")},
+                 {"limit", prop("integer", "Most classes or fields to list (default 40 classes, 200 fields)")}},
+                {})},
+        {"idtech_classes", "In an id Tech 8 game (DOOM: The Dark Ages): the engine's classes from the type information in "
+                           "the game's program file, without the game running: by part of their name (find) with each one's "
+                           "size and base class, or one class by its whole name (class) with its variables, their types, "
+                           "offsets and the engine's own comments, the base classes' included. Bit fields have no offset "
+                           "(the engine sets them through functions). Read only.",
+         schema({{"program", prop("string", "The game's .exe (without it: the program of the attached game)")},
+                 {"find", prop("string", "Part of a class name, for example health")},
+                 {"class", prop("string", "A class's whole name, for its variables")},
+                 {"limit", prop("integer", "Most classes or variables to list (default 40 classes, 200 variables)")}},
+                {})},
+        {"bethesda_forms", "In a Creation Engine game (Skyrim Special Edition, Fallout 4): the items, spells, perks, people, "
+                           "quests and global values of a plugin file (Data/Skyrim.esm, a DLC's .esm, a mod's .esp or .esl), "
+                           "without the game: each one's form id as the console takes it (player.additem <id> 1), its "
+                           "editor name and its name in the game. Read only.",
+         schema({{"plugin", prop("string", "The plugin file, for example .../Skyrim Special Edition/Data/Skyrim.esm")},
+                 {"find", prop("string", "Part of a name or editor name, for example iron sword")},
+                 {"types", prop("string", "Record types, comma separated (WEAP, ARMO, AMMO, ALCH, INGR, MISC, BOOK, KEYM, SPEL, PERK, NPC_, GLOB, QUST)")},
+                 {"load_index", prop("integer", "The plugin's place in the load order, for its own records' ids (default: after its masters)")},
+                 {"limit", prop("integer", "Most forms to list (default 40)")}},
+                {"plugin"})},
         {"rpgmaker_save", "Read an RPG Maker save file (MV .rpgsave, MZ .rmmzsave, XP .rxdata, VX .rvdata, VX Ace .rvdata2) "
                           "without the game: gold, party, actors, items, set variables and switches that are on, named as the "
                           "game names them when its data is beside the save. get reads values by path (party._gold, "
@@ -1070,6 +1104,188 @@ std::optional<AgentToolResult> AgentSession::callProcessTool(Call& call) {
     const std::string& name = call.name;
     const json::Value& args = call.args;
     // Needs no game: a save file.
+    if (name == "bethesda_forms") {
+        const std::string path = argString(args, "plugin");
+        if (path.empty() || path.find('\0') != std::string::npos) return fail("plugin must name a .esm, .esp or .esl file");
+        std::vector<std::string> types;
+        const std::string list = argString(args, "types");
+        for (size_t at = 0; !list.empty() && at <= list.size();) {
+            size_t comma = list.find(',', at);
+            if (comma == std::string::npos) comma = list.size();
+            std::string t = list.substr(at, comma - at);
+            t.erase(std::remove(t.begin(), t.end(), ' '), t.end());
+            std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+            if (t == "NPC") t = "NPC_";
+            if (t.size() != 4) return fail("a record type has four letters: " + t);
+            types.push_back(t);
+            at = comma + 1;
+        }
+        std::string error;
+        auto plugin = readBethesdaPlugin(path, types, "english", &error);
+        if (!plugin) return fail(path + ": " + error);
+        std::string want = argString(args, "find");
+        auto lowered = [](std::string text) { std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return char(std::tolower(c)); }); return text; };
+        want = lowered(want);
+        const int64_t requested = args.getInt("load_index").value_or(-1);
+        const uint32_t index = requested >= 0 ? static_cast<uint32_t>(std::min<int64_t>(requested, 0xFFF)) : static_cast<uint32_t>(plugin->masters.size());
+        const size_t limit = static_cast<size_t>(std::clamp<int64_t>(args.getInt("limit").value_or(40), 1, 500));
+        Value forms = Value::array();
+        size_t matching = 0;
+        for (const auto& form : plugin->forms) {
+            if (!want.empty() && lowered(form.editorId).find(want) == std::string::npos && lowered(form.name).find(want) == std::string::npos) continue;
+            if (++matching > limit) continue;
+            char id[16];
+            std::snprintf(id, sizeof id, "%08X", bethesdaConsoleFormId(*plugin, form.formId, index));
+            Value entry = Value::object().set("id", Value::string(id)).set("type", Value::string(form.type))
+                                         .set("kind", Value::string(bethesdaTypeName(form.type))).set("editor_id", Value::string(form.editorId));
+            if (!form.name.empty()) entry.set("name", Value::string(form.name));
+            if (form.value) entry.set("value", Value::number(static_cast<double>(*form.value)));
+            forms.push(std::move(entry));
+        }
+        Value masters = Value::array();
+        for (const auto& m : plugin->masters) masters.push(Value::string(m));
+        return ok(Value::object().set("forms", std::move(forms)).set("matching", Value::number(static_cast<uint64_t>(matching)))
+                      .set("total", Value::number(static_cast<uint64_t>(plugin->forms.size()))).set("masters", std::move(masters))
+                      .set("note", Value::string("in the game's console: player.additem <id> <count> for an item, player.addspell <id> for a "
+                                                 "spell, player.addperk <id> for a perk, set <editor_id> to <value> for a global")));
+    }
+
+    if (name == "idtech_classes") {
+        std::string program = argString(args, "program");
+        if (program.find('\0') != std::string::npos) return fail("program must name the game's .exe");
+        if (program.empty() && s.process) {
+            // The attached game's largest .exe mapping.
+            std::map<std::string, size_t> sizes;
+            for (const auto& region : s.process->queryRegions()) {
+                std::string lower = region.path;
+                std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                if (lower.size() > 4 && lower.compare(lower.size() - 4, 4, ".exe") == 0) sizes[region.path] += region.size;
+            }
+            size_t best = 0;
+            for (const auto& [path, size] : sizes) if (size > best) { best = size; program = path; }
+        }
+        if (program.empty()) return fail("give program, the game's .exe (no game is attached)");
+        static std::mutex cacheMutex;
+        static std::string cachedPath;
+        static IdTechTypes cached;
+        std::lock_guard cacheLock(cacheMutex);
+        if (cachedPath != program) {
+            std::string error;
+            cached = readIdTechTypesInPE(program, &error);
+            if (cached.classes.empty()) { cachedPath.clear(); return fail(program + ": " + error); }
+            cachedPath = program;
+        }
+        const IdTechTypes& types = cached;
+        const std::string wanted = argString(args, "class");
+        if (!wanted.empty()) {
+            const IdTechClass* c = findIdTechClass(types, wanted);
+            if (!c) return fail("no class named '" + wanted + "' (call idtech_classes with find)");
+            auto fields = idTechAllFields(types, c->name);
+            std::stable_sort(fields.begin(), fields.end(), [](const IdTechField& a, const IdTechField& b) { return a.offset < b.offset; });
+            std::stable_partition(fields.begin(), fields.end(), [](const IdTechField& f) { return !f.bitField; });
+            const size_t limit = static_cast<size_t>(std::clamp<int64_t>(args.getInt("limit").value_or(200), 1, 2000));
+            Value list = Value::array();
+            for (size_t i = 0; i < fields.size() && i < limit; ++i) {
+                Value entry = Value::object().set("name", Value::string(fields[i].name)).set("type", Value::string(fields[i].type.substr(0, 200)));
+                if (fields[i].bitField) entry.set("bit_field", Value::boolean(true));
+                else entry.set("offset", Value::string(hex(fields[i].offset))).set("size", Value::number(static_cast<uint64_t>(fields[i].size)));
+                if (!fields[i].comment.empty()) entry.set("comment", Value::string(fields[i].comment.substr(0, 200)));
+                list.push(std::move(entry));
+            }
+            return ok(Value::object().set("class", Value::string(c->name)).set("size", Value::string(hex(c->size)))
+                          .set("base", Value::string(c->base)).set("variables", std::move(list))
+                          .set("variable_count", Value::number(static_cast<uint64_t>(fields.size())))
+                          .set("note", Value::string("a variable's value is at the object's address plus its offset")));
+        }
+        std::string want = argString(args, "find");
+        std::transform(want.begin(), want.end(), want.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        std::vector<const IdTechClass*> ordered;
+        for (const auto& c : types.classes) {
+            std::string lower = c.name;
+            std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+            if (want.empty() || lower.find(want) != std::string::npos) ordered.push_back(&c);
+        }
+        std::stable_sort(ordered.begin(), ordered.end(), [](const IdTechClass* a, const IdTechClass* b) { return a->name.size() < b->name.size(); });
+        const size_t limit = static_cast<size_t>(std::clamp<int64_t>(args.getInt("limit").value_or(40), 1, 200));
+        Value list = Value::array();
+        for (size_t i = 0; i < ordered.size() && i < limit; ++i)
+            list.push(Value::object().set("class", Value::string(ordered[i]->name.substr(0, 200))).set("size", Value::string(hex(ordered[i]->size)))
+                                     .set("base", Value::string(ordered[i]->base.substr(0, 200)))
+                                     .set("variables", Value::number(static_cast<uint64_t>(ordered[i]->fields.size()))));
+        return ok(Value::object().set("classes", std::move(list)).set("matching", Value::number(static_cast<uint64_t>(ordered.size())))
+                      .set("total", Value::number(static_cast<uint64_t>(types.classes.size()))).set("program", Value::string(program)));
+    }
+
+    if (name == "decima_classes") {
+        std::string program = argString(args, "program");
+        if (program.find('\0') != std::string::npos) return fail("program must name the game's .exe");
+        if (program.empty() && s.process) {
+            // The attached game's largest .exe mapping.
+            std::map<std::string, size_t> sizes;
+            for (const auto& region : s.process->queryRegions()) {
+                std::string lower = region.path;
+                std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                if (lower.size() > 4 && lower.compare(lower.size() - 4, 4, ".exe") == 0) sizes[region.path] += region.size;
+            }
+            size_t best = 0;
+            for (const auto& [path, size] : sizes) if (size > best) { best = size; program = path; }
+        }
+        if (program.empty()) return fail("give program, the game's .exe (no game is attached)");
+        static std::mutex cacheMutex;
+        static std::string cachedPath;
+        static DecimaTypes cached;
+        std::lock_guard cacheLock(cacheMutex);
+        if (cachedPath != program) {
+            std::string error;
+            cached = readDecimaTypesInPE(program, &error);
+            if (cached.classes.empty()) { cachedPath.clear(); return fail(program + ": " + error); }
+            cachedPath = program;
+        }
+        const DecimaTypes& types = cached;
+        const std::string wanted = argString(args, "class");
+        if (!wanted.empty()) {
+            const DecimaClass* c = findDecimaClass(types, wanted);
+            if (!c) return fail("no class named '" + wanted + "' (call decima_classes with find)");
+            auto fields = decimaAllFields(types, c->name);
+            std::stable_sort(fields.begin(), fields.end(), [](const DecimaField& a, const DecimaField& b) { return a.offset < b.offset; });
+            const size_t limit = static_cast<size_t>(std::clamp<int64_t>(args.getInt("limit").value_or(200), 1, 2000));
+            Value list = Value::array();
+            for (size_t i = 0; i < fields.size() && i < limit; ++i)
+                list.push(Value::object().set("offset", Value::string(hex(fields[i].offset))).set("name", Value::string(fields[i].name))
+                                         .set("type", Value::string(fields[i].type)));
+            Value bases = Value::array();
+            for (const auto& b : c->bases) bases.push(Value::object().set("class", Value::string(b.name)).set("offset", Value::string(hex(b.offset))));
+            return ok(Value::object().set("class", Value::string(c->name)).set("size", Value::string(hex(c->size)))
+                          .set("bases", std::move(bases)).set("fields", std::move(list))
+                          .set("field_count", Value::number(static_cast<uint64_t>(fields.size())))
+                          .set("script_functions", Value::number(static_cast<uint64_t>(c->functions)))
+                          .set("note", Value::string(fields.empty()
+                              ? "the engine names no saved fields for this class (a component the game fills at run time); "
+                                "find its values with a scan, or look at the classes it holds"
+                              : "a field's value is at the object's address plus its offset")));
+        }
+        std::string want = argString(args, "find");
+        std::transform(want.begin(), want.end(), want.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        std::vector<const DecimaClass*> ordered;
+        for (const auto& c : types.classes) {
+            std::string lower = c.name;
+            std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+            if (want.empty() || lower.find(want) != std::string::npos) ordered.push_back(&c);
+        }
+        std::stable_sort(ordered.begin(), ordered.end(), [](const DecimaClass* a, const DecimaClass* b) { return a->name.size() < b->name.size(); });
+        const size_t limit = static_cast<size_t>(std::clamp<int64_t>(args.getInt("limit").value_or(40), 1, 200));
+        Value list = Value::array();
+        for (size_t i = 0; i < ordered.size() && i < limit; ++i) {
+            Value bases = Value::array();
+            for (const auto& b : ordered[i]->bases) bases.push(Value::string(b.name));
+            list.push(Value::object().set("class", Value::string(ordered[i]->name)).set("size", Value::string(hex(ordered[i]->size)))
+                                     .set("bases", std::move(bases)).set("fields", Value::number(static_cast<uint64_t>(ordered[i]->fields.size()))));
+        }
+        return ok(Value::object().set("classes", std::move(list)).set("matching", Value::number(static_cast<uint64_t>(ordered.size())))
+                      .set("total", Value::number(static_cast<uint64_t>(types.classes.size())))
+                      .set("enums", Value::number(static_cast<uint64_t>(types.enums))).set("program", Value::string(program)));
+    }
+
     if (name == "rpgmaker_save") {
         const std::string path = argString(args, "path");
         if (path.empty() || path.find('\0') != std::string::npos) return fail("path must name a save file");

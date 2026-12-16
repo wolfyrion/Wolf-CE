@@ -308,6 +308,7 @@ void test_luajit_reader();
 void test_rpgmaker_saves();
 void test_rpgmaker_ruby_saves();
 void test_rpgmaker_archives();
+void test_bethesda_plugins();
 void test_gamemaker_data();
 void test_gamemaker_values();
 void test_resident_ranges();

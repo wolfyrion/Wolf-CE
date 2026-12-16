@@ -6,6 +6,8 @@
 /// from the game's memory; nothing runs in the game.
 
 #include "analysis/redscripts.hpp"
+#include "analysis/decima_types.hpp"
+#include "analysis/idtech_types.hpp"
 #include "analysis/rtti.hpp"
 #include "platform/process_api.hpp"
 
@@ -83,6 +85,12 @@ private:
     std::vector<ce::RttiClass> classes_;
     /// Set while the window shows a script file's classes.
     std::shared_ptr<const ce::RedscriptBundle> scripts_;
+    /// A Decima game's type records, read from its program file: the
+    /// fields of a class with their offsets.
+    std::shared_ptr<const ce::DecimaTypes> decima_;
+    /// The same for an id Tech 8 game's type information.
+    std::shared_ptr<const ce::IdTechTypes> idtech_;
+    void addEngineFields(QTreeWidgetItem* item, uintptr_t firstObject);
     /// The places the last value search found, by the class's vtable.
     QHash<quint64, QSet<quint64>> lastValuePlaces_;
     QHash<quint64, QString> lastValueText_;   // the number of the last value search, by class

@@ -135,15 +135,33 @@ Read from the files on 2026-11-29 (no game was started):
 | Elden Ring | FromSoftware | 9,750 | `CS::PlayerIns : CS::ChrIns, CS::FieldInsBase`. Running under Proton without its anti-cheat (2026-11-30, 2.2.3): `CS::PlayerIns` and `CS::PlayerGameData` first of the likely classes, 15 live `CS::PlayerIns` and 21 `CS::PlayerGameData` objects, one of which the program points to at `eldenring.exe+3D64FD8` |
 | The Witcher 3 | REDengine 3 | 11,440 | `CR4Player : CPlayer, CActor, CGameplayEntity`. Running under Proton (2026-11-30, 2.2.3): the likely player classes with `CPlayer` and `CR4Player` first, four live `CR4Player` objects, no place in the program found that points to one (the game holds its player by handle) |
 | Cyberpunk 2077 | REDengine 4 | 153, all of libraries | none in the program (built without RTTI). Its script bundle `r6/cache/final.redscripts` names 9,977 classes with their fields: `wolfce-cli redscripts <file> --class PlayerPuppet` (`PlayerPuppet : ScriptedPuppet, gamePuppet...`, 149 fields of its own), names and types only, no memory offsets. Since 2.1.14 the C++ Classes window and the agents' `rtti_classes` read the file by themselves when the game is open (checked on the file: 9,977 classes in 27 ms, `PlayerPuppet` first). Running under Proton (2026-11-30): the class record of `PlayerPuppet` holds 149 field records at 0x420 to 0x9AC, named as in the script file without the "m_" (145) or as they are (4); its base pointer leads to `ScriptedPuppet` |
-| Skyrim Special Edition | Creation Engine | 7,376 | `PlayerCharacter`. Running under Proton (2026-11-29, 2.1.11): the class list in a second, one live `PlayerCharacter`, four places in the program that point to it (`SkyrimSE.exe+20B7728`...), and its fields named (`TESRace`, `TESObjectCELL`, `ActorMagicCaster`); the game kept running. Value search (2026-11-30, 2.2.3): health 100 at five places in the class, none of which followed a loss of 20; the game keeps health as a base plus a damage value, which is the float at `[SkyrimSE.exe+20B7728]+238` (-20, back to 0 when healed) |
-| Doom: The Dark Ages | id Tech 8 | 13,477 | `idPlayer : idActorPlayer, idActor, idAnimatedEntity, idEntity`. Running under Proton (2026-11-30, 2.2.3): `idPlayer` first of the likely classes; at the main menu no object, with a chapter loaded one live `idPlayer`, one `idPlayerHealth` (inside it) and one `idPlayerController`; no place in the program found that points to them |
-| Indiana Jones and the Great Circle | id Tech 7 | 13,968 | 395 classes with "player" in the name |
-| Horizon Zero Dawn | Decima | 7,928 | `Player : NetReplicatedObject, RTTIObject, WeakPtrTarget`. Running under Proton (2026-11-30, 2.2.3): `Player` first of the likely classes; the live object belongs to `PlayerGame : Player` (one object, none under `Player` itself), two `PlayerGameState`, and one `PlayerProfile` that the program points to at `HorizonZeroDawn.exe+7152580` |
+| Skyrim Special Edition | Creation Engine | 7,376 | `PlayerCharacter`. Running under Proton (2026-11-29, 2.1.11): the class list in a second, one live `PlayerCharacter`, four places in the program that point to it (`SkyrimSE.exe+20B7728`...), and its fields named (`TESRace`, `TESObjectCELL`, `ActorMagicCaster`); the game kept running. Value search (2026-11-30, 2.2.3): health 100 at five places in the class, none of which followed a loss of 20; the game keeps health as a base plus a damage value, which is the float at `[SkyrimSE.exe+20B7728]+238` (-20, back to 0 when healed). The game's plugins, from the files (2026-12-16): `wolfce-cli esm Data/Skyrim.esm "iron sword"` lists the items with their console ids and names (`IronSword` 00012EB7) |
+| Doom: The Dark Ages | id Tech 8 | 13,477 | `idPlayer : idActorPlayer, idActor, idAnimatedEntity, idEntity`. Running under Proton (2026-11-30, 2.2.3): `idPlayer` first of the likely classes; at the main menu no object, with a chapter loaded one live `idPlayer`, one `idPlayerHealth` (inside it) and one `idPlayerController`; no place in the program found that points to them. The engine's type information, from the file (2026-12-16): 11,467 classes with their variables, offsets and comments (`wolfce-cli idtech DOOMTheDarkAges.exe --class idPlayer`: 912 of its own) |
+| Indiana Jones and the Great Circle | id Tech 7 | 13,968 | 395 classes with "player" in the name. No type information tables in the program (2026-12-16): its classes are named only by the C++ RTTI |
+| Horizon Zero Dawn | Decima | 7,928 | `Player : NetReplicatedObject, RTTIObject, WeakPtrTarget`. Running under Proton (2026-11-30, 2.2.3): `Player` first of the likely classes; the live object belongs to `PlayerGame : Player` (one object, none under `Player` itself), two `PlayerGameState`, and one `PlayerProfile` that the program points to at `HorizonZeroDawn.exe+7152580`. The engine's own type records, from the file (2026-12-16): 6,185 classes, 5,985 with their bases and fields (`wolfce-cli decima HorizonZeroDawn.exe --class PlayerParams`: 27 fields with types and offsets), 608 enums |
 | NieR:Automata | PlatinumGames | 2,769 | `UIPlayerHpGauge` and 18 more |
 | Portal | Source, native Linux (32-bit) | `portal/bin/server.so` 1,753, `client.so` 1,166, `bin/engine.so` 530 | `CBasePlayer`, `C_Portal_Player : C_BaseHLPlayer, C_BasePlayer` (from the files, 2026-11-30). Running (2026-12-04, 2.2.14, in a level, reads only): 1,748 classes of `server.so`, `CPortal_Player : CAI_ExpresserHost<CHL2_Player>, CHL2_Player, CBasePlayer` with one live object that three places in `server.so` point to (`server.so+DFD044`...); health 100 at ten places in it, the first `[server.so+DFD044]+F0` |
 | Legend of Grimrock | its own, native Linux (32-bit, built without PIE) | 171 | `engine::CharacterController` first of the likely classes (from the file, 2026-12-02; 2.2.8 found none: a program built without PIE was not read until 2.2.9) |
 | Undertale | GameMaker runner, native Linux (32-bit, built without PIE) | 105 (the runner's own C++) | the runner's classes only; the game's values are GameMaker variables (`engine_find_value`). From the file, 2026-12-02; 2.2.8 found none |
 | Dota 2 | Source 2, native Linux | `game/dota/bin/linuxsteamrt64/libserver.so` 16,370, the `dota2` program 14 | from the files, 2026-12-02 (an online game: not read while running) |
+
+Creation Engine plugins (since the version after 2.2.20): the items,
+spells, perks, people and global values of Skyrim's `.esm`, `.esp` and
+`.esl` files with their console ids and names, by `wolfce-cli esm` and the
+agents' `bethesda_forms`. The names of a localized plugin come from its
+strings file, loose or inside the game's archives.
+
+id Tech 8's type information (since the version after 2.2.20): DOOM: The
+Dark Ages' program names every class's variables with types, offsets and
+the engine's comments, read by `wolfce-cli idtech <program> [text] [--class
+Name] [--all]`, the agents' `idtech_classes` and the C++ Classes window.
+
+Decima's type records (since the version after 2.2.20): Horizon Zero
+Dawn's program names its classes' fields with their types and offsets, read
+from the file by `wolfce-cli decima <program> [text] [--class Name] [--all]`,
+the agents' `decima_classes` and the C++ Classes window. Only fields the
+engine saves or shows in its editor are there; run-time components
+(`Inventory`, `HealthBarComponent`) have none.
 
 Open: each of the others on the running game (offline): the live objects of the player's class and a value in
 one. Cyberpunk 2077: where its script fields sit in memory (its own type

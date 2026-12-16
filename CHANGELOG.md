@@ -3,6 +3,34 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.21: Decima, id Tech 8 and Creation Engine data from the game files (2026-12-16)
+
+- Decima (Horizon Zero Dawn): the engine's classes with their fields, each
+  field's type and its offset in an object, read from the type records in
+  the game's program without the game running: `wolfce-cli decima
+  <HorizonZeroDawn.exe> [text] [--class Name] [--all]`, the agents'
+  `decima_classes`, and in the C++ Classes window, where a class's fields
+  are listed with the values of its first live object. Horizon Zero Dawn's
+  program holds 6,185 classes, 5,985 of them with their tables, and 608
+  enums. Only the fields the engine saves or shows in its editor are named.
+- id Tech 8 (DOOM: The Dark Ages): the engine's type information from the
+  game's program: 11,467 classes with their base class, size and variables,
+  each with its type, offset and the engine's own comment (`idPlayer` has
+  912; its health component `idPlayerHealth` names `components`,
+  `isDead` and `damageAbsorptionPercent`). `wolfce-cli idtech <program>
+  [text] [--class Name] [--all]`, the agents' `idtech_classes`, and the C++
+  Classes window. Bit fields are listed without an offset (the engine sets
+  them through functions). The Great Circle's program has no such tables.
+- Creation Engine (Skyrim Special Edition, Fallout 4): the items, spells,
+  perks, people, quests and global values of a plugin (`Skyrim.esm`, a
+  DLC's `.esm`, a mod's `.esp` or `.esl`) with the form id the console takes
+  (`player.additem 00012EB7 1`), the editor name and the name in the game,
+  read from the plugin and, for a localized one, its strings file (loose
+  or inside the game's BSA archives). `wolfce-cli esm <plugin> [text]
+  [--type WEAP,ALCH] [--load-index N]` and the agents' `bethesda_forms`.
+  Skyrim.esm: 19,901 forms of those kinds, 11,807 named, in a tenth of a
+  second.
+
 ## v2.2.20: RPG Maker XP, VX and VX Ace saves, with the games' own names (2026-12-15)
 
 - RPG Maker XP, VX and VX Ace saves (`Save1.rxdata`, `Save1.rvdata`,

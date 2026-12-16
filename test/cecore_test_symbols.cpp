@@ -51,6 +51,8 @@
 #include "analysis/redscripts.hpp"
 #include "core/agent_tools.hpp"
 #include "analysis/rtti.hpp"
+#include "analysis/decima_types.hpp"
+#include "analysis/idtech_types.hpp"
 #include <functional>
 #include "core/pointer_table_repair.hpp"
 #include "core/table_repair.hpp"
@@ -4019,6 +4021,146 @@ void test_rtti_reader() {
                             ce::listRttiClassesInPEBytes(std::span<const uint8_t>(file.data(), 0x500), &cut).empty() && !cut.empty() &&
                             ce::listRttiClassesInPE("/nonexistent/game.exe", &cut).empty();
         printf("  a Windows program's file: its classes without a running game, other files say why not: %s\n", fileOk ? "OK" : "FAILED");
+    }
+
+    // Decima's type records (analysis/decima_types): two classes in a
+    // program's data, with their tables' addresses filled in by code, as
+    // Horizon Zero Dawn's program has them.
+    {
+        constexpr uint64_t base = 0x140000000;
+        std::vector<uint8_t> file(0x400 + 0x200 + 0x1000, 0);
+        auto f16 = [&](size_t o, uint16_t v) { std::memcpy(file.data() + o, &v, 2); };
+        auto f32 = [&](size_t o, uint32_t v) { std::memcpy(file.data() + o, &v, 4); };
+        auto f64 = [&](size_t o, uint64_t v) { std::memcpy(file.data() + o, &v, 8); };
+        file[0] = 'M'; file[1] = 'Z'; f32(0x3C, 0x80);
+        file[0x80] = 'P'; file[0x81] = 'E';
+        f16(0x84, 0x8664); f16(0x86, 2); f16(0x94, 0xF0);
+        f16(0x98, 0x20B);
+        f64(0x98 + 0x18, base);
+        f32(0x98 + 0x38, 0x3000); f32(0x98 + 0x3C, 0x400);
+        f32(0x98 + 0x6C, 0);
+        std::memcpy(file.data() + 0x188, ".text", 5);   // code: rva 0x1000, file 0x400
+        f32(0x188 + 8, 0x200); f32(0x188 + 12, 0x1000); f32(0x188 + 16, 0x200); f32(0x188 + 20, 0x400); f32(0x188 + 36, 0x60000020);
+        std::memcpy(file.data() + 0x1B0, ".data", 5);   // data: rva 0x2000, file 0x600
+        f32(0x1B0 + 8, 0x1000); f32(0x1B0 + 12, 0x2000); f32(0x1B0 + 16, 0x1000); f32(0x1B0 + 20, 0x600); f32(0x1B0 + 36, 0xC0000040);
+        auto data = [](uint32_t rva) { return size_t(0x600 + rva - 0x2000); };
+        auto va = [&](uint32_t rva) { return base + rva; };
+        const char* names[] = {"Creature", "Hero", "Health", "int32", "Items", "Array", "Stats"};
+        uint32_t nameAt[7];
+        for (int i = 0, at = 0x2800; i < 7; ++i) { nameAt[i] = at; std::memcpy(file.data() + data(at), names[i], strlen(names[i])); at += 0x20; }
+        f32(data(0x2000), 0xFFFFFFFF); file[data(0x2004)] = 0; f64(data(0x2010), va(nameAt[3]));             // int32
+        f64(data(0x2040), va(nameAt[5]));                                                                   // "Array"
+        f32(data(0x2060), 0xFFFFFFFF); file[data(0x2064)] = 2; f64(data(0x2068), va(0x2000)); f64(data(0x2070), va(0x2040));
+        f32(data(0x2100), 0xFFFFFFFF); file[data(0x2104)] = 4; file[data(0x2106)] = 1; f32(data(0x2110), 0x10); f64(data(0x2138), va(nameAt[0]));
+        f32(data(0x2200), 0xFFFFFFFF); file[data(0x2204)] = 4; file[data(0x2205)] = 1; file[data(0x2206)] = 2; file[data(0x2207)] = 3;
+        f32(data(0x2210), 0x28); f64(data(0x2238), va(nameAt[1]));
+        f64(data(0x2300), va(0x2000)); f16(data(0x2308), 8); f64(data(0x2310), va(nameAt[2]));             // Creature: Health
+        f64(data(0x2400), va(0x2100));                                                                      // Hero : Creature at 0
+        f64(data(0x2490), va(nameAt[6]));                                                                   // a heading, no type
+        f64(data(0x2480 + 0x38), va(0x2060)); f16(data(0x2480 + 0x40), 0x18); f64(data(0x2480 + 0x48), va(nameAt[4]));
+        f64(data(0x2600), va(0x2300)); f64(data(0x2608), va(0x2400)); f64(data(0x2610), va(0x2480));
+        size_t code = 0x400;
+        auto pair = [&](uint32_t global, uint32_t slot) {
+            const uint64_t here = va(0x1000 + uint32_t(code - 0x400));
+            const int32_t from = int32_t(int64_t(va(global)) - int64_t(here + 7)), to = int32_t(int64_t(va(slot)) - int64_t(here + 14));
+            file[code] = 0x48; file[code + 1] = 0x8B; file[code + 2] = 0x05; std::memcpy(file.data() + code + 3, &from, 4);
+            file[code + 7] = 0x48; file[code + 8] = 0x89; file[code + 9] = 0x05; std::memcpy(file.data() + code + 10, &to, 4);
+            file[code + 14] = 0xC3; code += 16;
+        };
+        pair(0x2600, 0x2100 + 0x60); pair(0x2608, 0x2200 + 0x58); pair(0x2610, 0x2200 + 0x60);
+        std::string error, notPe;
+        const auto types = ce::readDecimaTypesInPEBytes(file, &error);
+        const auto* hero = ce::findDecimaClass(types, "Hero");
+        const auto all = ce::decimaAllFields(types, "Hero");
+        const std::vector<uint8_t> text = {'h', 'e', 'l', 'l', 'o'};
+        const bool ok = types.classes.size() == 2 && types.withTables == 2 && hero && hero->size == 0x28 && hero->functions == 3 &&
+                        hero->bases.size() == 1 && hero->bases[0].name == "Creature" &&
+                        hero->fields.size() == 1 && hero->fields[0].name == "Items" && hero->fields[0].type == "Array<int32>" &&
+                        hero->fields[0].offset == 0x18 && all.size() == 2 && all[0].name == "Health" && all[0].offset == 8 &&
+                        all[0].type == "int32" && ce::readDecimaTypesInPEBytes(text, &notPe).classes.empty() && !notPe.empty();
+        printf("  Decima type records in a program's file: classes, bases and fields with their types and offsets: %s\n", ok ? "OK" : "FAILED");
+        // The agents' tool reads the same file, without a game.
+        char path[] = "/tmp/wolfce-decima-XXXXXX";
+        const int fd = mkstemp(path);
+        bool agentOk = false;
+        if (fd >= 0) {
+            agentOk = write(fd, file.data(), file.size()) == static_cast<ssize_t>(file.size());
+            close(fd);
+            auto args = [](const std::string& text) { ce::json::Value v; ce::json::parse(text, v); return v; };
+            ce::AgentSessionOptions readOnly;
+            ce::AgentSession agent(readOnly);
+            auto one = agent.call("decima_classes", args(std::string("{\"program\":\"") + path + "\",\"class\":\"Hero\"}"));
+            auto list = agent.call("decima_classes", args(std::string("{\"program\":\"") + path + "\",\"find\":\"e\"}"));
+            auto missing = agent.call("decima_classes", args(std::string("{\"program\":\"") + path + "\",\"class\":\"Nobody\"}"));
+            const auto* fields = one.content.get("fields");
+            agentOk = agentOk && !one.isError && fields && fields->arrayValue.size() == 2 && fields->arrayValue[0].getString("name") == "Health" &&
+                      fields->arrayValue[1].getString("type") == "Array<int32>" && fields->arrayValue[1].getString("offset") == "0x18" &&
+                      !list.isError && list.content.getInt("matching") == 2 && missing.isError;
+            if (!agentOk) printf("    %s\n    %s\n", ce::json::dump(one.content).c_str(), ce::json::dump(list.content).c_str());
+            unlink(path);
+        }
+        printf("  decima_classes (agent tool) reads a class's fields from the file without a game: %s\n", agentOk ? "OK" : "FAILED");
+        if (!ok) printf("    classes=%zu tables=%zu error=%s\n", types.classes.size(), types.withTables, error.c_str());
+    }
+
+    // id Tech 8's type information (analysis/idtech_types): two classes in
+    // a program's data, the second built on the first, as DOOM: The Dark
+    // Ages has them.
+    {
+        constexpr uint64_t base = 0x140000000;
+        std::vector<uint8_t> file(0x400 + 0x1000, 0);
+        auto f16 = [&](size_t o, uint16_t v) { std::memcpy(file.data() + o, &v, 2); };
+        auto f32 = [&](size_t o, uint32_t v) { std::memcpy(file.data() + o, &v, 4); };
+        auto f64 = [&](size_t o, uint64_t v) { std::memcpy(file.data() + o, &v, 8); };
+        file[0] = 'M'; file[1] = 'Z'; f32(0x3C, 0x80);
+        file[0x80] = 'P'; file[0x81] = 'E';
+        f16(0x84, 0x8664); f16(0x86, 1); f16(0x94, 0xF0);
+        f16(0x98, 0x20B);
+        f64(0x98 + 0x18, base);
+        f32(0x98 + 0x38, 0x2000); f32(0x98 + 0x3C, 0x400);
+        std::memcpy(file.data() + 0x188, ".data", 5);   // rva 0x1000, file 0x400
+        f32(0x188 + 8, 0x1000); f32(0x188 + 12, 0x1000); f32(0x188 + 16, 0x1000); f32(0x188 + 20, 0x400); f32(0x188 + 36, 0xC0000040);
+        auto at = [](uint32_t rva) { return size_t(0x400 + rva - 0x1000); };
+        auto va = [&](uint32_t rva) { return base + rva; };
+        const char* texts[] = {"idActor", "idPlayer", "health", "float", "weapon", "idWeapon", "*", "god", "bool", "the player's health"};
+        uint32_t textAt[10];
+        for (int i = 0, where = 0x1800; i < 10; ++i) { textAt[i] = where; std::memcpy(file.data() + at(where), texts[i], strlen(texts[i])); where += 0x20; }
+        // idActor: size 0x10, health float at +8 with a comment.
+        f64(at(0x1100), va(textAt[0])); f32(at(0x1110), 0xFFFFFFFF); f32(at(0x1118), 0x10); f64(at(0x1128), va(0x1300));
+        f64(at(0x1300), va(textAt[3])); f64(at(0x1310), va(textAt[2])); f32(at(0x1318), 8); f32(at(0x131C), 4); f64(at(0x1330), va(textAt[9]));
+        // idPlayer : idActor, size 0x20: weapon idWeapon* at +0x18, god a bit field; the list ends with an empty entry.
+        f64(at(0x1158), va(textAt[1])); f64(at(0x1160), va(textAt[0])); f32(at(0x1168), 0xFFFFFFFF); f32(at(0x1170), 0x20); f64(at(0x1180), va(0x1400));
+        f64(at(0x1400), va(textAt[5])); f64(at(0x1408), va(textAt[6])); f64(at(0x1410), va(textAt[4])); f32(at(0x1418), 0x18); f32(at(0x141C), 8);
+        f64(at(0x1458), va(textAt[8])); f64(at(0x1468), va(textAt[7])); f32(at(0x1474), 0xFFFFFFFF);
+        std::string error, notPe;
+        const auto types = ce::readIdTechTypesInPEBytes(file, &error);
+        const auto* player = ce::findIdTechClass(types, "idPlayer");
+        const auto all = ce::idTechAllFields(types, "idPlayer");
+        const std::vector<uint8_t> text = {'h', 'e', 'l', 'l', 'o'};
+        const bool ok = types.classes.size() == 2 && player && player->base == "idActor" && player->size == 0x20 && player->fields.size() == 2 &&
+                        player->fields[0].type == "idWeapon*" && player->fields[0].offset == 0x18 && player->fields[1].bitField &&
+                        all.size() == 3 && all[0].name == "health" && all[0].offset == 8 && all[0].comment == "the player's health" &&
+                        ce::readIdTechTypesInPEBytes(text, &notPe).classes.empty() && !notPe.empty();
+        printf("  id Tech type information in a program's file: classes, base classes and variables with offsets and comments: %s\n", ok ? "OK" : "FAILED");
+        if (!ok) printf("    classes=%zu error=%s\n", types.classes.size(), error.c_str());
+        char path[] = "/tmp/wolfce-idtech-XXXXXX";
+        const int fd = mkstemp(path);
+        bool agentOk = false;
+        if (fd >= 0) {
+            agentOk = write(fd, file.data(), file.size()) == static_cast<ssize_t>(file.size());
+            close(fd);
+            auto args = [](const std::string& t) { ce::json::Value v; ce::json::parse(t, v); return v; };
+            ce::AgentSessionOptions readOnly;
+            ce::AgentSession agent(readOnly);
+            auto one = agent.call("idtech_classes", args(std::string("{\"program\":\"") + path + "\",\"class\":\"idPlayer\"}"));
+            const auto* vars = one.content.get("variables");
+            agentOk = agentOk && !one.isError && vars && vars->arrayValue.size() == 3 && vars->arrayValue[0].getString("name") == "health" &&
+                      vars->arrayValue[0].getString("comment") == "the player's health" && vars->arrayValue[2].getString("name") == "god" &&
+                      vars->arrayValue[2].get("bit_field") != nullptr;
+            if (!agentOk) printf("    %s\n", ce::json::dump(one.content).c_str());
+            unlink(path);
+        }
+        printf("  idtech_classes (agent tool) reads a class's variables from the file without a game: %s\n", agentOk ? "OK" : "FAILED");
     }
 
     // A real program: this test's own classes in a child of it. The child

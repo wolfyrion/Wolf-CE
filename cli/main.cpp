@@ -62,6 +62,9 @@
 #include "scanner/pointer_repair.hpp"
 #include "analysis/red4_types.hpp"
 #include "analysis/redscripts.hpp"
+#include "analysis/decima_types.hpp"
+#include "analysis/idtech_types.hpp"
+#include "core/bethesda_plugin.hpp"
 #include "analysis/rtti.hpp"
 #include "analysis/unity_player.hpp"
 #include "core/update_proof.hpp"
@@ -324,6 +327,21 @@ static void usage() {
         "  pe-classes <file> [text] [--limit N]  The C++ classes of a program from the RTTI in its\n"
         "                                file (Windows .exe or .dll, Linux program or .so):\n"
         "                                the game need not run\n"
+        "  decima <program> [text] [--class Name] [--all] [--limit N]\n"
+        "                                The classes of a Decima game (Horizon Zero Dawn) from the\n"
+        "                                type records in its program: size, base classes, and with\n"
+        "                                --class its fields with their types and offsets (--all adds\n"
+        "                                the inherited ones); the game need not run\n"
+        "  idtech <program> [text] [--class Name] [--all] [--limit N]\n"
+        "                                The classes of an id Tech 8 game (DOOM: The Dark Ages) from\n"
+        "                                the type information in its program: size, base class,\n"
+        "                                and with --class its variables with their types, offsets\n"
+        "                                and the engine's comments (--all adds the inherited ones)\n"
+        "  esm <plugin> [text] [--type WEAP,ALCH...] [--load-index N] [--language L] [--limit N]\n"
+        "                                The items, spells, perks, people and global values of a\n"
+        "                                Creation Engine game (Skyrim, Fallout 4) from its plugin\n"
+        "                                (.esm, .esp, .esl): form id for the console, editor name and\n"
+        "                                name (a localized plugin's from its strings file)\n"
         "  dotnet-classes <assembly or game folder> [text] [--limit N] [--fields]\n"
         "                                The classes of a .NET game from its files (a Unity Mono\n"
         "                                game's Assembly-CSharp.dll, MonoGame, FNA, XNA): names,\n"
@@ -3675,6 +3693,178 @@ static int cmd_pe_classes(int argc, char** argv) {
     return ordered.empty() ? 1 : 0;
 }
 
+// wolfce-cli decima <program> [text] [--class Name] [--all] [--limit N]: the
+// classes of a Decima game from the type records in its program file.
+static int cmd_decima(int argc, char** argv) {
+    if (argc < 3) { fprintf(stderr, "Usage: wolfce-cli decima <program.exe> [text] [--class <Name>] [--all] [--limit <count>]\n"); return 1; }
+    const char* filter = nullptr;
+    const char* className = nullptr;
+    bool inherited = false;
+    size_t limit = 0;
+    for (int i = 3; i < argc; ++i) {
+        if (!strcmp(argv[i], "--limit") && i + 1 < argc) limit = static_cast<size_t>(parseUInt(argv[++i], "count", 10000000));
+        else if (!strcmp(argv[i], "--class") && i + 1 < argc) className = argv[++i];
+        else if (!strcmp(argv[i], "--all")) inherited = true;
+        else if (argv[i][0] != '-' && !filter) filter = argv[i];
+        else { fprintf(stderr, "Unknown or incomplete option: %s\n", argv[i]); return 1; }
+    }
+    std::string error;
+    const auto types = ce::readDecimaTypesInPE(argv[2], &error);
+    if (types.classes.empty()) { fprintf(stderr, "decima: %s\n", error.c_str()); return 2; }
+    auto printHead = [](const ce::DecimaClass& c) {
+        printf("0x%lx  %s  size 0x%X", (unsigned long)c.record, c.name.c_str(), c.size);
+        for (size_t b = 0; b < c.bases.size(); ++b) printf("%s%s", b ? ", " : " : ", c.bases[b].name.c_str());
+        printf("  (%zu fields", c.fields.size());
+        if (c.functions) printf(", %u script functions", c.functions);
+        printf(")\n");
+    };
+    if (className) {
+        const auto* c = ce::findDecimaClass(types, className);
+        if (!c) { fprintf(stderr, "decima: no class named %s (search with a text)\n", className); return 1; }
+        printHead(*c);
+        for (const auto& b : c->bases) printf("  base +0x%X  %s\n", b.offset, b.name.c_str());
+        auto fields = inherited ? ce::decimaAllFields(types, className) : c->fields;
+        std::stable_sort(fields.begin(), fields.end(), [](const ce::DecimaField& a, const ce::DecimaField& b) { return a.offset < b.offset; });
+        const size_t most = limit ? limit : 1000;
+        for (size_t i = 0; i < fields.size() && i < most; ++i)
+            printf("  +0x%-5X %-40s %s\n", fields[i].offset, fields[i].name.c_str(), fields[i].type.c_str());
+        if (fields.size() > most) printf("  ... %zu more (--limit <count>)\n", fields.size() - most);
+        if (!inherited && !c->bases.empty()) printf("(its own fields; --all adds those of its bases)\n");
+        return 0;
+    }
+    auto lower = [](std::string text) { std::transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) { return char(std::tolower(ch)); }); return text; };
+    const std::string want = filter ? lower(filter) : std::string();
+    std::vector<const ce::DecimaClass*> ordered;
+    for (const auto& c : types.classes)
+        if (want.empty() || lower(c.name).find(want) != std::string::npos) ordered.push_back(&c);
+    std::stable_sort(ordered.begin(), ordered.end(), [&](const ce::DecimaClass* a, const ce::DecimaClass* b) {
+        return want.empty() ? a->name < b->name : a->name.size() < b->name.size();
+    });
+    const size_t most = limit ? limit : (filter ? 200 : 40);
+    for (size_t i = 0; i < ordered.size() && i < most; ++i) printHead(*ordered[i]);
+    if (ordered.size() > most) printf("  ... %zu more (narrow with a text, or --limit <count>)\n", ordered.size() - most);
+    printf("(%zu of %zu classes, %zu with their tables, %zu enums; record addresses are for the program's preferred base)\n",
+           ordered.size(), types.classes.size(), types.withTables, types.enums);
+    return ordered.empty() ? 1 : 0;
+}
+
+// wolfce-cli idtech <program> [text] [--class Name] [--all] [--limit N]: the
+// classes of an id Tech 8 game from the type information in its program.
+static int cmd_idtech(int argc, char** argv) {
+    if (argc < 3) { fprintf(stderr, "Usage: wolfce-cli idtech <program.exe> [text] [--class <Name>] [--all] [--limit <count>]\n"); return 1; }
+    const char* filter = nullptr;
+    const char* className = nullptr;
+    bool inherited = false;
+    size_t limit = 0;
+    for (int i = 3; i < argc; ++i) {
+        if (!strcmp(argv[i], "--limit") && i + 1 < argc) limit = static_cast<size_t>(parseUInt(argv[++i], "count", 10000000));
+        else if (!strcmp(argv[i], "--class") && i + 1 < argc) className = argv[++i];
+        else if (!strcmp(argv[i], "--all")) inherited = true;
+        else if (argv[i][0] != '-' && !filter) filter = argv[i];
+        else { fprintf(stderr, "Unknown or incomplete option: %s\n", argv[i]); return 1; }
+    }
+    std::string error;
+    const auto types = ce::readIdTechTypesInPE(argv[2], &error);
+    if (types.classes.empty()) { fprintf(stderr, "idtech: %s\n", error.c_str()); return 2; }
+    auto printHead = [](const ce::IdTechClass& c) {
+        printf("0x%lx  %s  size 0x%X%s%s  (%zu variables)\n", (unsigned long)c.record, c.name.c_str(), c.size,
+               c.base.empty() ? "" : " : ", c.base.c_str(), c.fields.size());
+    };
+    if (className) {
+        const auto* c = ce::findIdTechClass(types, className);
+        if (!c) { fprintf(stderr, "idtech: no class named %s (search with a text)\n", className); return 1; }
+        printHead(*c);
+        auto fields = inherited ? ce::idTechAllFields(types, className) : c->fields;
+        std::stable_sort(fields.begin(), fields.end(), [](const ce::IdTechField& a, const ce::IdTechField& b) { return a.offset < b.offset; });
+        const size_t most = limit ? limit : 1000;
+        // Bit fields last: the engine sets them through functions, at no given place.
+        std::stable_partition(fields.begin(), fields.end(), [](const ce::IdTechField& f) { return !f.bitField; });
+        for (size_t i = 0; i < fields.size() && i < most; ++i) {
+            if (fields[i].bitField) printf("  bit      ");
+            else printf("  +0x%-6X ", fields[i].offset);
+            printf("%-36s %s%s%s\n", fields[i].name.c_str(), fields[i].type.c_str(), fields[i].comment.empty() ? "" : "  // ", fields[i].comment.c_str());
+        }
+        if (fields.size() > most) printf("  ... %zu more (--limit <count>)\n", fields.size() - most);
+        if (!inherited && !c->base.empty()) printf("(its own variables; --all adds those of %s and its bases)\n", c->base.c_str());
+        return 0;
+    }
+    auto lower = [](std::string text) { std::transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) { return char(std::tolower(ch)); }); return text; };
+    const std::string want = filter ? lower(filter) : std::string();
+    std::vector<const ce::IdTechClass*> ordered;
+    for (const auto& c : types.classes)
+        if (want.empty() || lower(c.name).find(want) != std::string::npos) ordered.push_back(&c);
+    std::stable_sort(ordered.begin(), ordered.end(), [&](const ce::IdTechClass* a, const ce::IdTechClass* b) {
+        return want.empty() ? a->name < b->name : a->name.size() < b->name.size();
+    });
+    const size_t most = limit ? limit : (filter ? 200 : 40);
+    for (size_t i = 0; i < ordered.size() && i < most; ++i) printHead(*ordered[i]);
+    if (ordered.size() > most) printf("  ... %zu more (narrow with a text, or --limit <count>)\n", ordered.size() - most);
+    printf("(%zu of %zu classes; record addresses are for the program's preferred base)\n", ordered.size(), types.classes.size());
+    return ordered.empty() ? 1 : 0;
+}
+
+// wolfce-cli esm <plugin> [text] [--type T,...] [--load-index N] [--language L]
+// [--limit N]: a Creation Engine plugin's forms, with their console ids.
+static int cmd_esm(int argc, char** argv) {
+    if (argc < 3) { fprintf(stderr, "Usage: wolfce-cli esm <plugin.esm> [text] [--type WEAP,ALCH,...] [--load-index <hex>] [--language english] [--limit <count>]\n"); return 1; }
+    const char* filter = nullptr;
+    std::vector<std::string> types;
+    std::string language = "english";
+    long loadIndex = -1;
+    size_t limit = 0;
+    for (int i = 3; i < argc; ++i) {
+        if (!strcmp(argv[i], "--limit") && i + 1 < argc) limit = static_cast<size_t>(parseUInt(argv[++i], "count", 10000000));
+        else if (!strcmp(argv[i], "--load-index") && i + 1 < argc) loadIndex = static_cast<long>(std::strtoul(argv[++i], nullptr, 16) & 0xFFF);
+        else if (!strcmp(argv[i], "--language") && i + 1 < argc) language = argv[++i];
+        else if (!strcmp(argv[i], "--type") && i + 1 < argc) {
+            std::string list = argv[++i];
+            for (size_t at = 0; at <= list.size();) {
+                size_t comma = list.find(',', at);
+                if (comma == std::string::npos) comma = list.size();
+                std::string t = list.substr(at, comma - at);
+                std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+                if (t == "NPC") t = "NPC_";
+                if (t.size() != 4) { fprintf(stderr, "esm: a record type has four letters (WEAP, ARMO, ALCH, NPC_): %s\n", t.c_str()); return 1; }
+                types.push_back(t);
+                at = comma + 1;
+            }
+        }
+        else if (argv[i][0] != '-' && !filter) filter = argv[i];
+        else { fprintf(stderr, "Unknown or incomplete option: %s\n", argv[i]); return 1; }
+    }
+    std::string error;
+    auto plugin = ce::readBethesdaPlugin(argv[2], types, language, &error);
+    if (!plugin) { fprintf(stderr, "esm: %s\n", error.c_str()); return 2; }
+    auto lower = [](std::string text) { std::transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) { return char(std::tolower(ch)); }); return text; };
+    const std::string want = filter ? lower(filter) : std::string();
+    std::vector<const ce::BethesdaForm*> shown;
+    for (const auto& form : plugin->forms)
+        if (want.empty() || lower(form.editorId).find(want) != std::string::npos || lower(form.name).find(want) != std::string::npos)
+            shown.push_back(&form);
+    const size_t most = limit ? limit : (filter ? 200 : 40);
+    // Own records are at the plugin's load index; a master's keep theirs.
+    const uint32_t index = loadIndex >= 0 ? static_cast<uint32_t>(loadIndex) : static_cast<uint32_t>(plugin->masters.size());
+    size_t named = 0;
+    for (const auto& form : plugin->forms) named += form.name.empty() ? 0 : 1;
+    for (size_t i = 0; i < shown.size() && i < most; ++i) {
+        const auto& f = *shown[i];
+        printf("%08X  %s  %-40s %s", ce::bethesdaConsoleFormId(*plugin, f.formId, index), f.type.c_str(), f.editorId.c_str(), f.name.c_str());
+        if (f.value) printf("  = %g", static_cast<double>(*f.value));
+        printf("\n");
+    }
+    if (shown.size() > most) printf("  ... %zu more (narrow with a text, --type, or --limit <count>)\n", shown.size() - most);
+    printf("(%zu of %zu forms, %zu named, of %zu records%s", shown.size(), plugin->forms.size(), named, plugin->records,
+           plugin->localized && !named ? "; the names are in a strings file that was not found" : "");
+    if (!plugin->masters.empty()) {
+        printf("; masters:");
+        for (const auto& m : plugin->masters) printf(" %s", m.c_str());
+    }
+    printf(")\n");
+    if (!plugin->masters.empty() && loadIndex < 0)
+        printf("The ids of this plugin's own records assume it loads at index %02X; give --load-index with its place in the load order.\n", index);
+    return shown.empty() ? 1 : 0;
+}
+
 // wolfce-cli dotnet-classes <assembly or game folder> [text] [--limit N] [--fields]:
 // the classes of a .NET game from its assembly's metadata, without the game running.
 static int cmd_dotnet_classes(int argc, char** argv) {
@@ -4936,6 +5126,9 @@ int main(int argc, char** argv) {
     if (!strcmp(cmd, "re-engine")) return cmd_re_engine(argc, argv);
     if (!strcmp(cmd, "pe-info")) return cmd_pe_info(argc, argv);
     if (!strcmp(cmd, "pe-classes")) return cmd_pe_classes(argc, argv);
+    if (!strcmp(cmd, "decima")) return cmd_decima(argc, argv);
+    if (!strcmp(cmd, "idtech")) return cmd_idtech(argc, argv);
+    if (!strcmp(cmd, "esm")) return cmd_esm(argc, argv);
     if (!strcmp(cmd, "dotnet-classes")) return cmd_dotnet_classes(argc, argv);
     if (!strcmp(cmd, "redscripts")) return cmd_redscripts(argc, argv);
     if (!strcmp(cmd, "red4")) return cmd_red4(argc, argv);

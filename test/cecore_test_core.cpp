@@ -50,6 +50,7 @@
 #include "platform/linux/ceserver_debugger.hpp"
 #include "platform/linux/kernel_driver.hpp"
 #include "platform/network_compression.hpp"
+#include "core/bethesda_plugin.hpp"
 #include "platform/vulkan_overlay_injector.hpp"
 #include "platform/linux/injector.hpp"
 #include "platform/linux/wine_memory.hpp"
@@ -9845,4 +9846,111 @@ void test_rpgmaker_archives() {
         refuses = refuses && (!partial || partial->entries.size() < 3);
     }
     printf("  cut and broken archives are refused: %s\n", refuses ? "OK" : "FAILED");
+}
+
+// Creation Engine plugins (core/bethesda_plugin): a localized plugin with a
+// master, a weapon, a global value and a compressed potion, its strings
+// file inside a BSA archive beside it, and the agents' bethesda_forms.
+void test_bethesda_plugins() {
+    printf("\n=== Creation Engine plugins ===\n");
+    auto u16 = [](std::string& s, uint16_t v) { s.append(reinterpret_cast<const char*>(&v), 2); };
+    auto u32 = [](std::string& s, uint32_t v) { s.append(reinterpret_cast<const char*>(&v), 4); };
+    auto u64 = [](std::string& s, uint64_t v) { s.append(reinterpret_cast<const char*>(&v), 8); };
+    auto field = [&](const std::string& type, const std::string& data) { std::string f = type; u16(f, uint16_t(data.size())); return f + data; };
+    auto record = [&](const std::string& type, uint32_t flags, uint32_t id, const std::string& fields) {
+        std::string r = type; u32(r, uint32_t(fields.size())); u32(r, flags); u32(r, id); u32(r, 0); u16(r, 44); u16(r, 0);
+        return r + fields;
+    };
+    auto group = [&](const std::string& label, const std::string& records) {
+        std::string g = "GRUP"; u32(g, uint32_t(24 + records.size())); g += label; u32(g, 0); u32(g, 0); u32(g, 0);
+        return g + records;
+    };
+    auto id32 = [&](uint32_t v) { std::string s; u32(s, v); return s; };
+    float version = 1.7f, value = 42.5f;
+    std::string hedr(reinterpret_cast<const char*>(&version), 4);
+    u32(hedr, 3); u32(hedr, 0x800);
+    const std::string header = record("TES4", 0x81, 0, field("HEDR", hedr) + field("MAST", std::string("Skyrim.esm\0", 11)));
+    const std::string weapon = record("WEAP", 0, 0x01000801, field("EDID", std::string("WolfBlade\0", 10)) + field("FULL", id32(7)));
+    const std::string global = record("GLOB", 0, 0x01000802, field("EDID", std::string("WolfGold\0", 9)) +
+                                                              field("FLTV", std::string(reinterpret_cast<const char*>(&value), 4)));
+    // A compressed record: its size, then a zlib stream with one stored block.
+    const std::string plain = field("EDID", std::string("WolfPotion\0", 11)) + field("FULL", id32(8));
+    std::string packed;
+    u32(packed, uint32_t(plain.size()));
+    packed += std::string("\x78\x01\x01", 3);
+    u16(packed, uint16_t(plain.size())); u16(packed, uint16_t(~plain.size()));
+    packed += plain;
+    uint32_t a = 1, b = 0;
+    for (unsigned char c : plain) { a = (a + c) % 65521; b = (b + a) % 65521; }
+    const uint32_t adler = (b << 16) | a;
+    for (int shift = 24; shift >= 0; shift -= 8) packed.push_back(char((adler >> shift) & 0xFF));
+    const std::string potion = record("ALCH", 0x40000, 0x00000803, packed);
+    const std::string skipped = record("TXST", 0, 0x01000900, field("EDID", std::string("NotRead\0", 8)));
+    const std::string plugin = header + group("WEAP", weapon) + group("TXST", skipped) + group("GLOB", global) + group("ALCH", potion);
+    // The strings file: ids 7 and 8.
+    std::string strings;
+    u32(strings, 2); u32(strings, 25);
+    u32(strings, 7); u32(strings, 0); u32(strings, 8); u32(strings, 12);
+    strings += std::string("Wolf's Fang\0Moon Draught\0", 25);
+    // A BSA (version 105) holding it as strings/wolfmod_english.strings.
+    const std::string folderName = "strings", fileName = "wolfmod_english.strings";
+    std::string bsa = "BSA";
+    bsa.push_back('\0');
+    u32(bsa, 105); u32(bsa, 36); u32(bsa, 3); u32(bsa, 1); u32(bsa, 1);
+    u32(bsa, uint32_t(folderName.size() + 1)); u32(bsa, uint32_t(fileName.size() + 1)); u32(bsa, 0);
+    u64(bsa, 0); u32(bsa, 1); u32(bsa, 0); u64(bsa, 0);                 // the folder record
+    bsa.push_back(char(folderName.size() + 1)); bsa += folderName; bsa.push_back('\0');
+    const size_t fileRecord = bsa.size();
+    u64(bsa, 0); u32(bsa, uint32_t(strings.size())); u32(bsa, 0);      // the file record; its offset below
+    bsa += fileName; bsa.push_back('\0');
+    const uint32_t dataAt = uint32_t(bsa.size());
+    std::memcpy(bsa.data() + fileRecord + 12, &dataAt, 4);
+    bsa += strings;
+
+    std::string error;
+    const auto parsed = ce::parseBethesdaPlugin(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(plugin.data()), plugin.size()), {}, &error);
+    const bool parsedOk = parsed && parsed->localized && parsed->master && parsed->masters.size() == 1 && parsed->masters[0] == "Skyrim.esm" &&
+                          parsed->forms.size() == 3 && parsed->records == 3 && parsed->forms[0].editorId == "WolfBlade" &&
+                          parsed->forms[0].nameString == 7 && parsed->forms[1].value && *parsed->forms[1].value == 42.5f &&
+                          parsed->forms[2].editorId == "WolfPotion" && parsed->forms[2].nameString == 8 &&
+                          ce::bethesdaConsoleFormId(*parsed, 0x01000801, 5) == 0x05000801 && ce::bethesdaConsoleFormId(*parsed, 0x00000803, 5) == 0x00000803;
+    printf("  a plugin's records: editor names, string ids, a global's value, a compressed record, the console ids: %s\n", parsedOk ? "OK" : "FAILED");
+    if (!parsedOk) printf("    error=%s\n", error.c_str());
+
+    char dir[] = "/tmp/wolfce-esm-XXXXXX";
+    bool named = false, fromLoose = false, agentOk = false, refusals = false;
+    if (mkdtemp(dir)) {
+        const std::string root = dir;
+        auto put = [](const std::string& path, const std::string& bytes) { std::ofstream(path, std::ios::binary) << bytes; };
+        put(root + "/WolfMod.esm", plugin);
+        put(root + "/WolfMod - Interface.bsa", bsa);
+        auto read = ce::readBethesdaPlugin(root + "/WolfMod.esm", {}, "english", &error);
+        named = read && read->forms.size() == 3 && read->forms[0].name == "Wolf's Fang" && read->forms[2].name == "Moon Draught";
+        std::string why;
+        if (!named) {
+            ce::readBsaFile(root + "/WolfMod - Interface.bsa", "strings/wolfmod_english.strings", &why);
+            printf("    the archive: %s\n", why.c_str());
+        }
+        refusals = !ce::readBsaFile(root + "/WolfMod - Interface.bsa", "strings/other.strings", &why) && why.find("not in the archive") != std::string::npos &&
+                   !ce::readBsaFile(root + "/WolfMod.esm", "x", &why) && !why.empty() &&
+                   !ce::parseBethesdaPlugin(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>("hello"), 5), {}, &why) && !why.empty();
+        std::filesystem::remove(root + "/WolfMod - Interface.bsa");
+        std::filesystem::create_directories(root + "/Strings");
+        put(root + "/Strings/WOLFMOD_ENGLISH.STRINGS", strings);
+        auto loose = ce::readBethesdaPlugin(root + "/WolfMod.esm", {"WEAP"});
+        fromLoose = loose && loose->forms.size() == 1 && loose->forms[0].name == "Wolf's Fang";
+        auto args = [](const std::string& text) { ce::json::Value v; ce::json::parse(text, v); return v; };
+        ce::AgentSessionOptions readOnly;
+        ce::AgentSession agent(readOnly);
+        auto r = agent.call("bethesda_forms", args("{\"plugin\":\"" + root + "/WolfMod.esm\",\"find\":\"fang\",\"load_index\":4}"));
+        const auto* forms = r.content.get("forms");
+        agentOk = !r.isError && forms && forms->arrayValue.size() == 1 && forms->arrayValue[0].getString("id") == "04000801" &&
+                  forms->arrayValue[0].getString("name") == "Wolf's Fang" && forms->arrayValue[0].getString("kind") == "weapon";
+        if (!agentOk) printf("    %s\n", ce::json::dump(r.content).c_str());
+        std::filesystem::remove_all(root);
+    }
+    printf("  names from the strings file inside a BSA archive beside the plugin: %s\n", named ? "OK" : "FAILED");
+    printf("  names from a loose strings file (any case), one record type: %s\n", fromLoose ? "OK" : "FAILED");
+    printf("  other files and missing entries say why: %s\n", refusals ? "OK" : "FAILED");
+    printf("  bethesda_forms (agent tool): a form by part of its name, with its console id: %s\n", agentOk ? "OK" : "FAILED");
 }

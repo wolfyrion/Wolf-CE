@@ -41,6 +41,15 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.21" date="2026-12-16">
+      <description>
+        <p>Game data from the game's own files, without the game running: the
+        classes of Horizon Zero Dawn (Decima) and DOOM: The Dark Ages (id Tech
+        8) with their fields and offsets, also in the C++ Classes window, and
+        the items, spells, perks and people of a Skyrim plugin with their
+        console ids and names. AI agents gain a tool for each.</p>
+      </description>
+    </release>
     <release version="2.2.20" date="2026-12-15">
       <description>
         <p>RPG Maker XP, VX and VX Ace saves are read and changed like MV and

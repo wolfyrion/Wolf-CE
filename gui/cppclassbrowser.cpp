@@ -19,6 +19,8 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <cstring>
+#include <map>
 
 namespace ce::gui {
 
@@ -119,7 +121,40 @@ bool CppClassBrowserWindow::readClasses() {
         return false;
     }
     tree_->setHeaderLabels({tr("Class / object"), tr("Address"), tr("Base classes / where the game points to it")});
-    status_->setText(tr("%n class(es) read.", nullptr, static_cast<int>(classes_.size())));
+    // Decima (Horizon Zero Dawn): the fields of its classes are in the type
+    // records of the program's file.
+    decima_.reset();
+    idtech_.reset();
+    const bool isDecima = std::any_of(classes_.begin(), classes_.end(), [](const ce::RttiClass& c) { return c.name == "RTTIRefObject"; });
+    const bool isIdTech = std::any_of(classes_.begin(), classes_.end(), [](const ce::RttiClass& c) { return c.name.rfind("idDecl", 0) == 0; });
+    if (isDecima || isIdTech) {
+        std::map<std::string, size_t> sizes;
+        for (const auto& region : proc_->queryRegions()) {
+            const QString path = QString::fromStdString(region.path);
+            if (path.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive)) sizes[region.path] += region.size;
+        }
+        std::string program;
+        size_t best = 0;
+        for (const auto& [path, size] : sizes) if (size > best) { best = size; program = path; }
+        if (!program.empty()) {
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            if (isDecima) {
+                auto types = ce::readDecimaTypesInPE(program);
+                if (types.withTables) decima_ = std::make_shared<const ce::DecimaTypes>(std::move(types));
+            } else {
+                auto types = ce::readIdTechTypesInPE(program);
+                if (!types.classes.empty()) idtech_ = std::make_shared<const ce::IdTechTypes>(std::move(types));
+            }
+            QApplication::restoreOverrideCursor();
+        }
+    }
+    status_->setText(decima_
+        ? tr("%n class(es) read; the fields of %1 Decima classes from the game's program. Expand a class for its objects and fields.", nullptr,
+             static_cast<int>(classes_.size())).arg(decima_->withTables)
+        : idtech_
+        ? tr("%n class(es) read; the variables of %1 id Tech classes from the game's program. Expand a class for its objects and variables.", nullptr,
+             static_cast<int>(classes_.size())).arg(idtech_->classes.size())
+        : tr("%n class(es) read.", nullptr, static_cast<int>(classes_.size())));
     return true;
 }
 
@@ -336,6 +371,51 @@ static ce::RttiObjectSet objectSetOf(ce::ProcessHandle& process, const std::vect
     return ce::rttiObjectsOfClass(process, {}, plain, ranges, limit);
 }
 
+void CppClassBrowserWindow::addEngineFields(QTreeWidgetItem* item, uintptr_t firstObject) {
+    const std::string name = item->text(0).toStdString();
+    std::vector<ce::DecimaField> fields;
+    if (decima_ && ce::findDecimaClass(*decima_, name)) fields = ce::decimaAllFields(*decima_, name);
+    if (idtech_ && ce::findIdTechClass(*idtech_, name))
+        for (const auto& f : ce::idTechAllFields(*idtech_, name))
+            if (!f.bitField) fields.push_back({f.name, f.type, f.offset});   // a bit field has no place to read
+    if (fields.empty()) return;
+    std::stable_sort(fields.begin(), fields.end(), [](const ce::DecimaField& a, const ce::DecimaField& b) { return a.offset < b.offset; });
+    auto* group = new QTreeWidgetItem(item, {tr("fields (%1), from the game's program").arg(fields.size()),
+                                             firstObject ? tr("values of %1").arg(hex(firstObject)) : QString(), QString()});
+    group->setToolTip(0, tr("The fields the engine saves or shows in its editor, each at its offset in an object"));
+    int shown = 0;
+    for (const auto& field : fields) {
+        if (++shown > 2000) break;
+        QString label = QString::fromStdString(field.name);
+        const uintptr_t at = firstObject ? firstObject + field.offset : 0;
+        int valueType = -1;
+        if (at) {
+            uint32_t raw = 0;
+            const std::string& t = field.type;
+            const size_t width = (t == "bool" || t == "uint8" || t == "int8") ? 1 : (t == "int16" || t == "uint16") ? 2 : 4;
+            if ((t == "float" || t == "int" || t == "int32" || t == "uint32" || t == "uint" || width < 4) &&
+                proc_->read(at, &raw, width).value_or(0) == width) {
+                float asFloat;
+                std::memcpy(&asFloat, &raw, 4);
+                label += QStringLiteral(" = ") + (t == "float" ? QString::number(static_cast<double>(asFloat))
+                                                 : t == "int" || t == "int32" ? QString::number(static_cast<int32_t>(raw))
+                                                 : t == "int16" ? QString::number(static_cast<int16_t>(raw))
+                                                 : t == "int8" ? QString::number(static_cast<int8_t>(raw)) : QString::number(raw));
+                valueType = static_cast<int>(t == "float" ? ce::ValueType::Float : width == 1 ? ce::ValueType::Byte
+                                             : width == 2 ? ce::ValueType::Int16 : ce::ValueType::Int32);
+            }
+        }
+        auto* row = new QTreeWidgetItem(group, {label, QStringLiteral("+%1").arg(field.offset, 0, 16).toUpper(), QString::fromStdString(field.type)});
+        if (valueType >= 0) {
+            row->setData(0, kKindRole, QStringLiteral("value"));
+            row->setData(0, kAddressRole, static_cast<quint64>(at));
+            row->setData(0, kStaticRole, hex(at));
+            row->setData(0, kTypeRole, valueType);
+            row->setText(1, QStringLiteral("+%1  %2").arg(field.offset, 0, 16).toUpper().arg(hex(at)));
+        }
+    }
+}
+
 void CppClassBrowserWindow::expandClass(QTreeWidgetItem* item) {
     if (!item || !proc_ || item->data(0, kFilledRole).toBool()) return;
     item->setData(0, kFilledRole, true);
@@ -381,6 +461,7 @@ void CppClassBrowserWindow::expandClass(QTreeWidgetItem* item) {
         auto* none = new QTreeWidgetItem(item, {tr("no live object now"), QString(), QString()});
         none->setDisabled(true);
     }
+    if (decima_ || idtech_) addEngineFields(item, objects.empty() ? 0 : objects.front());
     status_->setText(objects.size() >= static_cast<size_t>(kMaxObjects)
         ? tr("%1: the first %2 objects are shown.").arg(item->text(0)).arg(kMaxObjects)
         : set.fromDerived

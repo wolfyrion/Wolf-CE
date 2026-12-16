@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cecore VERSION 2.2.20 LANGUAGES C CXX)
+project(cecore VERSION 2.2.21 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -253,6 +253,7 @@ add_library(cecore SHARED
     core/table_files.cpp
     core/table_forms.cpp
     core/rpgmaker_save.cpp
+    core/bethesda_plugin.cpp
     core/ruby_marshal.cpp
     core/rgss_archive.cpp
     core/gamemaker_data.cpp
@@ -316,6 +317,8 @@ add_library(cecore SHARED
     analysis/pe_exports.cpp
     analysis/rtti.cpp
     analysis/redscripts.cpp
+    analysis/decima_types.cpp
+    analysis/idtech_types.cpp
     analysis/red4_types.cpp
     analysis/il2cpp_bridge.cpp
     analysis/il2cpp_object.cpp
@@ -1495,7 +1498,7 @@ include(CPack)
 if(CECORE_FUZZ)
     target_compile_options(cecore PRIVATE ${CECORE_FUZZ_FLAGS})
     target_link_options(cecore PRIVATE -fsanitize=address,undefined)
-    set(CECORE_FUZZERS table_catalog json cheat_table wce trainer elf_symbols dwarf cetrainer expression table_file unreal rtti redscripts red4_types app_update il2cpp_instances godot python luajit rpgmaker_save ruby_marshal rgss_archive gamemaker_data gamemaker_values re_engine v8_values java_histogram mono_dump dac_reply il2cpp_metadata il2cpp_binary dotnet_metadata pe console_cheats appearance game_profile rom_patch console_query gdb_remote ceserver_thread table_forms table_updates game_build update_proof script_safety agent_chat mcp_server)
+    set(CECORE_FUZZERS table_catalog json cheat_table wce trainer elf_symbols dwarf cetrainer expression table_file unreal rtti redscripts decima_types idtech_types bethesda_plugin red4_types app_update il2cpp_instances godot python luajit rpgmaker_save ruby_marshal rgss_archive gamemaker_data gamemaker_values re_engine v8_values java_histogram mono_dump dac_reply il2cpp_metadata il2cpp_binary dotnet_metadata pe console_cheats appearance game_profile rom_patch console_query gdb_remote ceserver_thread table_forms table_updates game_build update_proof script_safety agent_chat mcp_server)
     add_custom_target(fuzzers)
     foreach(name IN LISTS CECORE_FUZZERS)
         add_executable(fuzz_${name} fuzz/fuzz_${name}.cpp)

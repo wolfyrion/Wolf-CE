@@ -32,6 +32,17 @@ the table tools always write a **copy**: your original table is not touched.
 
 ---
 
+## The Game page
+
+Each cheat of the open table is a card. A script or group card has a
+switch that turns the cheat on. A value card (health, gold) shows the value
+as it is now, and its switch **freezes** it: while the switch is on, the
+game cannot change the value. Click the value to type a new one. **Watch**
+on a value card shows the value in the sidebar on every page (and in the
+in-game overlay); it does not freeze it.
+
+---
+
 ## Find tables online
 
 Most games already have a Cheat Engine table made by someone. On the Game

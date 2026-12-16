@@ -501,14 +501,14 @@ QWidget* MainWindow::buildPagedShell(QWidget* header, QWidget* classic) {
     // Editor and Ctrl+Shift+L open it too).
     nv->addStretch(1);
 
-    pinnedTitle_ = new QLabel(tr("Pinned"));
+    pinnedTitle_ = new QLabel(tr("Watching"));
     auto* pinnedTitle = pinnedTitle_;
     pinnedTitle->setProperty("secondary", true);
     pinnedBox_ = new QVBoxLayout;
     pinnedBox_->setSpacing(2);
     nv->addWidget(pinnedTitle);
     nv->addLayout(pinnedBox_);
-    pinnedHint_ = new QLabel(tr("Pin values from the Game page"));
+    pinnedHint_ = new QLabel(tr("Values you Watch on the Game page show here"));
     pinnedHint_->setProperty("secondary", true);
     pinnedHint_->setWordWrap(true);
     nv->addWidget(pinnedHint_);
@@ -2430,11 +2430,14 @@ void MainWindow::rebuildGamePage() {
                 QTimer::singleShot(1500, this, [button]() { if (button) { button->setText(MainWindow::tr("Run")); button->setEnabled(true); } });
             });
             top->addWidget(run);
-        } else if (toggles) {
-            // The switch first, beside the name it turns on.
+        } else if (toggles || !e.isGroup) {
+            // The switch first, beside the name it turns on. On a value it
+            // freezes the value (the table editor's Active box), so the
+            // simple view needs no trip to the table editor for that.
             auto* sw = new Switch;
             sw->setChecked(e.active);
-            sw->setAccessibleName(name);   // a screen reader says which cheat the switch is
+            sw->setAccessibleName(toggles ? name : tr("Freeze %1").arg(name));   // a screen reader says which cheat the switch is
+            if (!toggles) sw->setToolTip(tr("Freeze: the game cannot change this value while the switch is on"));
             connect(sw, &QAbstractButton::toggled, this, [this, id](bool checked) {
                 const int r = addressListModel_->rowOfId(id);
                 if (r >= 0) addressListModel_->setData(addressListModel_->index(r, 0), checked ? Qt::Checked : Qt::Unchecked, Qt::CheckStateRole);
@@ -2464,12 +2467,15 @@ void MainWindow::rebuildGamePage() {
         } else {
             auto* pin = new QToolButton;
             pin->setObjectName("pinButton");
-            pin->setText(pinned_.count(id) ? tr("Unpin") : tr("Pin"));
+            // "Watch" shows the value in the sidebar on every page. It was
+            // called "Pin", which the owner took for freezing (16 Dec 2026).
+            pin->setText(pinned_.count(id) ? tr("Stop watching") : tr("Watch"));
             pin->setAutoRaise(true);
-            pin->setAccessibleName(tr("Pin %1").arg(name));
+            pin->setAccessibleName(tr("Watch %1 in the sidebar").arg(name));
+            pin->setToolTip(tr("Show this value in the sidebar on every page"));
             connect(pin, &QToolButton::clicked, this, [this, id, pin]() {
                 if (pinned_.count(id)) pinned_.erase(id); else pinned_.insert(id);
-                pin->setText(pinned_.count(id) ? tr("Unpin") : tr("Pin"));
+                pin->setText(pinned_.count(id) ? tr("Stop watching") : tr("Watch"));
                 updatePinned();
             });
             top->addWidget(pin);

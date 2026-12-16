@@ -2,7 +2,7 @@
 
 Wolf CE can show a small box in a corner of the game: the game's name, your
 favourite cheats with their hotkeys (green when on, grey when off), the
-values pinned on the Game page (Pin on a value's card), for six seconds what
+values watched on the Game page (Watch on a value's card), for six seconds what
 just changed, and the key that hides it.
 Turn it on with "Show my cheats inside the game" on the Game page (Table
 tools) or in Settings > Display. It is off by default. The corner, the
@@ -71,7 +71,7 @@ games do not; for those the desktop overlay (Tools menu) still works on X11.
 
 The game's name; your favourite cheats, each with its hotkey, as
 `[Ctrl+Alt+Shift+1] God mode` (with no favourites, the cheats that are on); the
-values pinned on the Game page; for six seconds what just changed ("God Mode
+values watched on the Game page; for six seconds what just changed ("God Mode
 ON", "Echoes: done", a preset's name); and a last line with the key that
 hides the box completely and brings it back
 (Ctrl+Alt+Shift+0). How many cheats are listed is chosen on the Game page. The

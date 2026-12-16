@@ -11,7 +11,8 @@ namespace ce {
 
 namespace {
 constexpr size_t kChunk = size_t(4) << 20;
-constexpr uint64_t kMaxRegion = uint64_t(4) << 30, kMaxTotal = uint64_t(32) << 30;
+// As in findRttiObjects: a game heap can pass 4 GiB, a reservation is larger.
+constexpr uint64_t kMaxRegion = uint64_t(16) << 30, kMaxTotal = uint64_t(32) << 30;
 constexpr size_t kMaxPlacesPerName = 256, kMaxProperties = 4096, kRecordBytes = 0x40;
 constexpr size_t kWindowBefore = 0x40, kWindowAfter = 0x140;
 

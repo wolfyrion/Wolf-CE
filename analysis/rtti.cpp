@@ -711,11 +711,13 @@ std::vector<uintptr_t> findRttiObjects(ProcessHandle& process, const std::vector
     std::vector<uintptr_t> wanted = vtables;
     std::sort(wanted.begin(), wanted.end());
     constexpr size_t kChunk = size_t(4) << 20;
-    // Objects live in heaps of ordinary size. A single region of more than
-    // 4 GiB is a reservation (a sanitizer's shadow memory is terabytes, an
-    // emulator's guest memory tens of gigabytes): reading it takes minutes
-    // and finds nothing. 32 GiB in all is the most that is searched.
-    constexpr uint64_t kMaxRegion = uint64_t(4) << 30, kMaxTotal = uint64_t(32) << 30;
+    // Objects live in heaps. A single region of more than 16 GiB is a
+    // reservation (a sanitizer's shadow memory is terabytes, an emulator's
+    // guest memory tens of gigabytes): reading it takes minutes and finds
+    // nothing. A game's own heap can be larger than 4 GiB: Sekiro under
+    // Proton keeps its characters in one 4.4 GiB mapping. 32 GiB in all is
+    // the most that is searched.
+    constexpr uint64_t kMaxRegion = uint64_t(16) << 30, kMaxTotal = uint64_t(32) << 30;
     uint64_t searched = 0;
     std::vector<uint8_t> buffer(kChunk);
     for (const auto& region : process.queryRegions()) {

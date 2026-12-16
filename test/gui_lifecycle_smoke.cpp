@@ -1324,6 +1324,15 @@ static bool mainWindowRuntimeChecks(pid_t first, pid_t second) {
                         bool noted = false;
                         for (auto* l : main.findChildren<QLabel*>())
                             if (l->text().contains("Nope-Win64-Shipping.exe") && l->text().contains("another game")) noted = true;
+                        // A value card has a Freeze switch (the table editor's Active box)
+                        // and a Watch button for the sidebar; "Pin" was taken for freezing.
+                        bool freezeSwitch = false, watchButton = false;
+                        for (auto* b : main.findChildren<QAbstractButton*>()) {
+                            if (b->accessibleName() == "Freeze Plain" && b->isCheckable() && !b->isChecked()) freezeSwitch = true;
+                            if (b->accessibleName() == "Watch Plain in the sidebar" && b->text() == "Watch") watchButton = true;
+                        }
+                        if (!freezeSwitch || !watchButton) std::printf("value card: freeze=%d watch=%d\n", freezeSwitch, watchButton);
+                        noted = noted && freezeSwitch && watchButton;
                         // Find tables online: the banner offers it, named for the attached program.
                         const bool findTables = main.findChild<QPushButton*>("findTablesOnline") != nullptr &&
                                                 !main.tableSearchGameName().isEmpty() &&

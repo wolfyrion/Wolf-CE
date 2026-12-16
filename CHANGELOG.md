@@ -3,6 +3,15 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.22: A Freeze switch on value cards (2026-12-16)
+
+- The Game page: a value card has a Freeze switch, so a value can be kept
+  without opening the table editor. "Pin" is now called "Watch" (it shows
+  the value in the sidebar; it never froze anything).
+- The search for a C++ class's live objects (`rtti_objects`, the C++ Classes
+  window) also reads heaps of up to 16 GiB: Sekiro under Proton keeps its
+  characters in one 4.4 GiB block, and its player object was not found.
+
 ## v2.2.21: Decima, id Tech 8 and Creation Engine data from the game files (2026-12-16)
 
 - Decima (Horizon Zero Dawn): the engine's classes with their fields, each

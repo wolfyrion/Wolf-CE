@@ -76,7 +76,7 @@ downloads, each with its `.sha256` and the publisher's signature of it
 
 | File | For |
 | --- | --- |
-| `WolfCE-<version>-x86_64.AppImage` | most distributions with glibc 2.39 or newer: `chmod +x` and run |
+| `WolfCE-<version>-x86_64.AppImage` | most distributions with glibc 2.35 or newer (Ubuntu 22.04+): `chmod +x` and run |
 | `WolfCE-<version>-x86_64-portable.tar.gz` | the same, as a folder: unpack and run `./wolf-ce` |
 | `wolfce_<version>_amd64.deb` | Ubuntu 24.04+, Debian 13, Linux Mint 22+ |
 | `wolf-ce-<version>-1-x86_64.pkg.tar.zst` | Arch Linux, CachyOS, EndeavourOS, Manjaro |

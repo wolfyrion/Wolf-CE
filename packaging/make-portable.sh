@@ -22,6 +22,13 @@ cat > "$name/wolf-ce" <<"SH"
 # Start Wolf CE from this folder. Pass "wolfce-cli" (or "cescan"), "wolfce-tutorial"
 # or "wolfce-gtutorial" as the first argument to run those tools instead.
 here="$(dirname "$(readlink -f "$0")")"
+# The C++ library choice of the AppImage's AppRun (built on an older system
+# with a newer compiler), also for the command line and the tutorials.
+if [ -f "$here/apprun-hooks/wolfce-libstdcxx.sh" ]; then
+    APPDIR="$here"
+    export APPDIR
+    . "$here/apprun-hooks/wolfce-libstdcxx.sh"
+fi
 case "$1" in
     wolfce-cli|cescan) shift; exec "$here/usr/bin/wolfce-cli" "$@" ;;
     wolfce-tutorial|cetutorial) shift; exec "$here/usr/bin/wolfce-tutorial" "$@" ;;
@@ -35,9 +42,9 @@ cat > "$name/README.txt" <<"TXT"
 Wolf CE Linux, portable build (x86-64)
 
 Unpack anywhere and run; nothing is installed. Runs on any 64-bit Intel or
-AMD CPU, on Linux distributions with glibc 2.39 or newer (Ubuntu 24.04+,
-Linux Mint 22+, Debian 13, Fedora 40+, Arch, CachyOS). Qt and all other
-libraries are included.
+AMD CPU, on Linux distributions with glibc 2.35 or newer (Ubuntu 22.04+,
+Linux Mint 21+, Debian 12, Fedora 36+, SteamOS 3, Arch, CachyOS). Qt and
+all other libraries are included.
 
 Start:        ./wolf-ce
 Command line: ./wolf-ce wolfce-cli --help

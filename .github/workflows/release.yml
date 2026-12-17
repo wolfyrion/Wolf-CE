@@ -91,6 +91,100 @@ jobs:
           path: build/wolfce-trainer-runner.release
           if-no-files-found: error
 
+  # The AppImage and the portable app, built on Ubuntu 22.04 (glibc 2.35),
+  # the oldest Ubuntu LTS in standard support, so they run there and on
+  # everything newer (the AppImage catalog tests on that release). gcc 13
+  # comes from the toolchain PPA and Qt 6.8 from Qt's binaries; gcc 13's C++
+  # library goes along and is used only where the system's is older.
+  appimage-base:
+    needs: [version, trainer-runner]
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+      options: ${{ vars.WOLFCE_CONTAINER_OPTIONS || '' }}
+    steps:
+      - name: Tools for the steps below
+        run: |
+          apt-get -o Acquire::Retries=3 update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl xz-utils git > /dev/null
+      # GitHub's runner lends its Node to a job container for the JavaScript
+      # actions (checkout, upload-artifact); act does not, so local runs fetch one.
+      - name: Node for the actions (local runs)
+        if: ${{ env.ACT }}
+        run: |
+          v=v20.18.1
+          curl -fsSLO "https://nodejs.org/dist/$v/node-$v-linux-x64.tar.xz"
+          curl -fsSL "https://nodejs.org/dist/$v/SHASUMS256.txt" | grep " node-$v-linux-x64.tar.xz\$" | sha256sum -c -
+          tar -xJf "node-$v-linux-x64.tar.xz" -C /usr/local --strip-components=1
+          rm "node-$v-linux-x64.tar.xz"
+          node --version
+      - uses: actions/checkout@v7
+      - name: gcc 13 and Qt 6.8 on Ubuntu 22.04
+        run: bash packaging/appimage-base-setup.sh
+      - name: Take the trainer runner
+        uses: actions/download-artifact@v4
+        with:
+          name: trainer-runner
+          path: build
+      - name: Build the AppImage
+        run: |
+          chmod +x build/wolfce-trainer-runner.release
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCECORE_FORCE_FETCHCONTENT=ON -DCMAKE_PREFIX_PATH=/opt/qt/6.8.3/gcc_64 \
+            -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 \
+            -DCECORE_TRAINER_RUNNER="$PWD/build/wolfce-trainer-runner.release"
+          QMAKE=/opt/qt/6.8.3/gcc_64/bin/qmake CXX=g++-13 CECORE_BUILD_JOBS="$(nproc)" \
+            CECORE_APPIMAGE_BUNDLE_LIBSTDCXX=1 \
+            CECORE_BUILD_TARGETS="wolfce cescan cetutorial cegtutorial speedhack cecore_mono_agent wolfce_java_agent ce_vulkan_overlay_layer ce_vulkan_overlay_layer32" \
+            bash packaging/build-appimage.sh
+          ls -la build/WolfCE-*-x86_64.AppImage
+      - name: Nothing needs a glibc newer than 2.35, and it starts without a network
+        run: bash packaging/check-appimage-base.sh build/WolfCE-*-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage-base
+          path: build/WolfCE-*-x86_64.AppImage
+          if-no-files-found: error
+
+  # The same AppImage on a plain Ubuntu 22.04 with a desktop's libraries
+  # only (no compiler, no Qt, no newer C++ library): it starts, offline.
+  appimage-base-check:
+    needs: [appimage-base]
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+      options: ${{ vars.WOLFCE_CONTAINER_OPTIONS || '' }}
+    steps:
+      - name: A desktop's libraries
+        run: |
+          apt-get -o Acquire::Retries=3 update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            ca-certificates curl xz-utils git file binutils \
+            libx11-6 libx11-xcb1 libxcb1 libgl1 libegl1 libglx0 libopengl0 libfontconfig1 libfreetype6 \
+            fonts-dejavu-core libxext6 libxrender1 libsm6 libice6 libwayland-client0 libwayland-egl1 \
+            xvfb xauth x11-utils > /dev/null
+      # GitHub's runner lends its Node to a job container for the JavaScript
+      # actions (checkout, upload-artifact); act does not, so local runs fetch one.
+      - name: Node for the actions (local runs)
+        if: ${{ env.ACT }}
+        run: |
+          v=v20.18.1
+          curl -fsSLO "https://nodejs.org/dist/$v/node-$v-linux-x64.tar.xz"
+          curl -fsSL "https://nodejs.org/dist/$v/SHASUMS256.txt" | grep " node-$v-linux-x64.tar.xz\$" | sha256sum -c -
+          tar -xJf "node-$v-linux-x64.tar.xz" -C /usr/local --strip-components=1
+          rm "node-$v-linux-x64.tar.xz"
+          node --version
+      - uses: actions/checkout@v7
+      - name: Take the AppImage
+        uses: actions/download-artifact@v4
+        with:
+          name: appimage-base
+          path: dist-check
+      - name: It starts on plain Ubuntu 22.04 without a network
+        run: |
+          chmod +x dist-check/WolfCE-*-x86_64.AppImage
+          bash packaging/check-appimage-base.sh dist-check/WolfCE-*-x86_64.AppImage
+
   # The Arch Linux package (also for CachyOS, EndeavourOS and Manjaro): the
   # PKGBUILD in packaging/arch, built by makepkg on current Arch against its
   # own Qt, with the release's trainer runner. It is installed with pacman
@@ -150,7 +244,7 @@ jobs:
           if-no-files-found: error
 
   appimage:
-    needs: [version, trainer-runner, arch-package, wine-compatibility, arm64-compatibility, x32-compatibility, arm32-compatibility, isa-compatibility, sanitizer-checks]
+    needs: [version, trainer-runner, appimage-base-check, arch-package, wine-compatibility, arm64-compatibility, x32-compatibility, arm32-compatibility, isa-compatibility, sanitizer-checks]
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -286,13 +380,16 @@ jobs:
           name: arm64-frontend-evidence
           path: build/compatibility-evidence
 
-      - name: Build AppImage
+      # The AppImage built on Ubuntu 22.04 by the appimage-base job (the build
+      # here, on 24.04, makes the .deb and runs the tests).
+      - name: Take the AppImage built on Ubuntu 22.04
+        uses: actions/download-artifact@v4
+        with:
+          name: appimage-base
+          path: build
+      - name: AppImage
         run: |
-          # build-appimage.sh fetches linuxdeploy + the Qt plugin + appimagetool
-          # (into build/appimage-tools), bundles Qt libs AND plugins correctly, and
-          # writes build/WolfCE-<version>-x86_64.AppImage. It reuses the build/
-          # above and runs the tools with APPIMAGE_EXTRACT_AND_RUN=1 (no FUSE needed).
-          bash packaging/build-appimage.sh
+          chmod +x build/WolfCE-*-x86_64.AppImage
           file build/WolfCE-*-x86_64.AppImage
           # Native Wayland: the platform plugin with its shell integration
           # and decoration plugins must be inside (qt6-wayland above). The

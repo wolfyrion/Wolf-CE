@@ -3,6 +3,18 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.23: The AppImage runs on Ubuntu 22.04 (2026-12-17)
+
+- The AppImage and the portable app now run on distributions with glibc
+  2.35 or newer: Ubuntu 22.04 and Linux Mint 21, Debian 12, older Fedora,
+  as well as everything newer. Before, they needed glibc 2.39 (Ubuntu 24.04).
+  They are built on Ubuntu 22.04 with Qt 6.8 and carry gcc 13's C++
+  library, which is used only where the system's is older; a newer system
+  keeps its own, as its graphics drivers may need it. A game Wolf CE starts
+  gets the system's library. Each release checks that nothing inside needs
+  a newer glibc and starts the AppImage on a plain Ubuntu 22.04 with no
+  network.
+
 ## v2.2.22: A Freeze switch on value cards (2026-12-16)
 
 - The Game page: a value card has a Freeze switch, so a value can be kept

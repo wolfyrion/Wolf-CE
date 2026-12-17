@@ -711,7 +711,7 @@ void MainWindow::launchGame(const QStringList& command, std::function<void()> on
     child->setProcessChannelMode(QProcess::ForwardedChannels);
     child->setProgram(command.first());
     child->setArguments(command.mid(1));
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env = ce::gui::gameEnvironment();
     addOverlayEnvironment(env);   // the in-game overlay, when it is on
     child->setProcessEnvironment(env);
     connect(child, &QProcess::finished, this, [this, child, onEnded]() {

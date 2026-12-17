@@ -41,6 +41,13 @@
   <url type="donation">https://ko-fi.com/wolfyrion</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.2.23" date="2026-12-17">
+      <description>
+        <p>The AppImage and the portable app run on Ubuntu 22.04, Debian 12
+        and other distributions with glibc 2.35 or newer, as well as on
+        everything newer.</p>
+      </description>
+    </release>
     <release version="2.2.22" date="2026-12-16">
       <description>
         <p>A value card on the Game page has a switch that freezes the value,

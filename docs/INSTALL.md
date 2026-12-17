@@ -5,7 +5,7 @@ downloads, each with its `.sha256`:
 
 | File | For |
 | --- | --- |
-| `WolfCE-<version>-x86_64-portable.tar.gz` | Any distribution with glibc 2.39 or newer: unpack anywhere and run `./wolf-ce` |
+| `WolfCE-<version>-x86_64-portable.tar.gz` | Any distribution with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+): unpack anywhere and run `./wolf-ce` |
 | `WolfCE-<version>-x86_64.AppImage` | The same distributions: one file, `chmod +x` and run |
 | `wolf-ce-<version>-1-x86_64.pkg.tar.zst` | Arch Linux, CachyOS, EndeavourOS, Manjaro: `sudo pacman -U` it |
 | `wolfce_<version>_amd64.deb` | Ubuntu 24.04+, Debian 13, Linux Mint 22+: `sudo apt install ./` it |
@@ -37,7 +37,7 @@ so nothing needs installing:
 
 1. In Desktop Mode, unpack `WolfCE-<version>-x86_64-portable.tar.gz` into
    a folder of your own, for example `~/Applications/WolfCE`. Run
-   `ldd --version` in Konsole first: the portable build needs glibc 2.39
+   `ldd --version` in Konsole first: the portable build needs glibc 2.35
    or newer.
 2. Steam, the game's Properties > Launch Options:
    `/home/deck/Applications/WolfCE/wolf-ce --launch %command%`. Wolf CE
@@ -60,9 +60,10 @@ game and drew the overlay inside its frames. Not yet on a Steam Deck itself.
 
 **Portable build (any 64-bit Intel or AMD CPU).** Unpack
 `WolfCE-<version>-x86_64-portable.tar.gz` and run `./wolf-ce`, or run the
-AppImage. It needs a distribution with glibc 2.39 or newer (Ubuntu 24.04+,
-Linux Mint 22+, Debian 13, Fedora 40+, Arch, CachyOS); Ubuntu 22.04 and
-Debian 12 are too old. It uses the libraries every desktop has and
+AppImage. It needs a distribution with glibc 2.35 or newer (Ubuntu 22.04+,
+Linux Mint 21+, Debian 12+, Fedora 36+, Arch, CachyOS): since 2.2.23 it is
+built on Ubuntu 22.04, with Qt 6.8 and gcc 13's C++ library inside (used
+only where the system's is older). It uses the libraries every desktop has and
 carries the rest: X11 and xcb, EGL and OpenGL from libglvnd, HarfBuzz,
 FreeType, fontconfig, and the Kerberos and libgpg-error base libraries. A
 minimal or server install may need them added. The 2.2.1 AppImage was

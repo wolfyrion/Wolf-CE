@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QStringList>
 
 namespace ce::gui {
 namespace {
@@ -66,6 +67,18 @@ QString migrateOldFolders() {
         }
     }
     return done.join(", ");
+}
+
+QProcessEnvironment gameEnvironment(QProcessEnvironment env) {
+    const QString bundled = env.value(QStringLiteral("WOLFCE_BUNDLED_LIBSTDCXX"));
+    env.remove(QStringLiteral("WOLFCE_BUNDLED_LIBSTDCXX"));
+    if (bundled.isEmpty() || !env.contains(QStringLiteral("LD_LIBRARY_PATH"))) return env;
+    QStringList kept;
+    for (const QString& dir : env.value(QStringLiteral("LD_LIBRARY_PATH")).split(QLatin1Char(':')))
+        if (dir != bundled) kept << dir;
+    if (kept.isEmpty() || (kept.size() == 1 && kept.first().isEmpty())) env.remove(QStringLiteral("LD_LIBRARY_PATH"));
+    else env.insert(QStringLiteral("LD_LIBRARY_PATH"), kept.join(QLatin1Char(':')));
+    return env;
 }
 
 } // namespace ce::gui

@@ -5,6 +5,7 @@
 /// touch the user's folders). migrateOldFolders() copies the tables, autorun
 /// scripts and settings of the builds that were still called Cheat Engine.
 
+#include <QProcessEnvironment>
 #include <QString>
 
 namespace ce::gui {
@@ -18,5 +19,10 @@ QString wolfAutorunFolder();  // wolfConfigFolder() + "/autorun" (not created)
 /// table paths in the settings pointed at the new tables folder. The old
 /// folders stay as they are. Returns what was copied, for the log.
 QString migrateOldFolders();
+/// The environment for a game Wolf CE starts: its own, without the C++
+/// library folder the AppImage puts first on LD_LIBRARY_PATH on an older
+/// system (WOLFCE_BUNDLED_LIBSTDCXX, set by its AppRun). The game keeps the
+/// system's library, as it would without Wolf CE.
+QProcessEnvironment gameEnvironment(QProcessEnvironment env = QProcessEnvironment::systemEnvironment());
 
 } // namespace ce::gui

@@ -21,7 +21,8 @@ VERSION="${VERSION:-0.0.0}"
 
 echo "Building cecore (Release)..."
 cmake -S "$ROOT" -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCECORE_FORCE_FETCHCONTENT=ON
-cmake --build "$BUILD_DIR" -j"${CECORE_BUILD_JOBS:-1}"
+# CECORE_BUILD_TARGETS (the release on Ubuntu 22.04): only what the AppImage holds.
+cmake --build "$BUILD_DIR" -j"${CECORE_BUILD_JOBS:-1}" ${CECORE_BUILD_TARGETS:+--target $CECORE_BUILD_TARGETS}
 
 echo "Fetching linuxdeploy + Qt plugin + appimagetool (cached in $TOOLS)..."
 mkdir -p "$TOOLS"
@@ -45,14 +46,18 @@ rm -rf "$APPDIR"
 export PATH="$TOOLS:$PATH"
 export ARCH=x86_64   # the AppImage is x86_64; usr/lib32 holds the 32-bit overlay layer
 export APPIMAGE_EXTRACT_AND_RUN=1   # run the tool AppImages without needing FUSE (CI/containers)
-export QMAKE="$(command -v qmake6 || command -v qmake)"
+# QMAKE may name a Qt of its own (Qt's binaries on the oldest supported Ubuntu).
+export QMAKE="${QMAKE:-$(command -v qmake6 || command -v qmake)}"
+QT_PLUGINS="$("$QMAKE" -query QT_INSTALL_PLUGINS 2>/dev/null || true)"
+QT_LIBS="$("$QMAKE" -query QT_INSTALL_LIBS 2>/dev/null || true)"
+[ -n "$QT_LIBS" ] && export LD_LIBRARY_PATH="$QT_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export VERSION
 export OUTPUT="$BUILD_DIR/WolfCE-${VERSION}-x86_64.AppImage"
 # Native Wayland as well as X11: the Wayland platform plugin, plus the shell
 # integration and client-side decoration plugins it needs (without them a
 # window on GNOME has no title bar). Qt picks Wayland when WAYLAND_DISPLAY is
 # set and falls back to X11 (XWayland) otherwise.
-if [ -n "$(find /usr/lib -name libqwayland-generic.so -path '*platforms*' 2>/dev/null | head -1)" ]; then
+if [ -n "$(find /usr/lib ${QT_PLUGINS:+"$QT_PLUGINS"} -name libqwayland-generic.so -path '*platforms*' 2>/dev/null | head -1)" ]; then
     export EXTRA_PLATFORM_PLUGINS="libqwayland-generic.so"
     export EXTRA_QT_MODULES="waylandclient"
 fi
@@ -104,6 +109,35 @@ JAVA_AGENT=""
 RUNNER="$(sed -n 's/^CECORE_TRAINER_RUNNER:FILEPATH=//p' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null)"
 RUNNER="${RUNNER:-$BUILD_DIR/wolfce-trainer-runner}"
 cp "$RUNNER" "$APPDIR/usr/bin/wolfce-trainer-runner"
+
+# Built with a newer compiler than the system's (gcc 13 on Ubuntu 22.04): its
+# C++ library goes along, used only where the system's is older. A newer
+# system keeps its own, which its graphics drivers may need.
+if [ "${CECORE_APPIMAGE_BUNDLE_LIBSTDCXX:-0}" = 1 ]; then
+    cxx="${CXX:-c++}"
+    mkdir -p "$APPDIR/usr/optional/libstdc++"
+    for lib in libstdc++.so.6 libgcc_s.so.1; do
+        cp -L "$("$cxx" -print-file-name="$lib")" "$APPDIR/usr/optional/libstdc++/$lib"
+    done
+    # The file name the version comes from (libstdc++.so.6.0.32).
+    real="$(basename "$(readlink -f "$("$cxx" -print-file-name=libstdc++.so.6)")")"
+    echo "${real#libstdc++.so.}" > "$APPDIR/usr/optional/libstdc++/version"
+    mkdir -p "$APPDIR/apprun-hooks"
+    cp "$SCRIPT_DIR/appimage-libstdcxx-hook.sh" "$APPDIR/apprun-hooks/wolfce-libstdcxx.sh"
+    # AppRun was a link to the program: now a script that makes that choice
+    # first. The program is still usr/bin/wolfce, as /proc/self/exe shows.
+    rm -f "$APPDIR/AppRun"
+    cat > "$APPDIR/AppRun" <<"SH"
+#!/bin/sh
+APPDIR="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+export APPDIR
+for hook in "$APPDIR"/apprun-hooks/*.sh; do
+    [ -f "$hook" ] && . "$hook"
+done
+exec "$APPDIR/usr/bin/wolfce" "$@"
+SH
+    chmod +x "$APPDIR/AppRun"
+fi
 "$TOOLS/appimagetool" "$APPDIR" "$OUTPUT"
 
 echo "AppImage created: $OUTPUT"

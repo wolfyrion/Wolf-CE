@@ -4,6 +4,7 @@
 // which is the original window, so tables and scripts behave the same.
 #include "core/game_profile.hpp"
 #include "core/game_build.hpp"
+#include "gui/app_paths.hpp"
 #include "gui/mainwindow.hpp"
 #include "gui/cheat_keys.hpp"
 #include "gui/flow_layout.hpp"
@@ -1157,7 +1158,7 @@ void MainWindow::playGame(const QString& key) {
         game.setProgram(command.first());
         game.setArguments(command.mid(1));
         if (QDir(dir).exists()) game.setWorkingDirectory(dir);
-        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        QProcessEnvironment env = ce::gui::gameEnvironment();
         addOverlayEnvironment(env);
         game.setProcessEnvironment(env);
         if (!game.startDetached()) {

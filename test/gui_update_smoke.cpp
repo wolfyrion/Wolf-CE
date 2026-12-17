@@ -5,6 +5,7 @@
 // a private repository's refusal and a build from source are handled.
 #include "core/signing.hpp"
 #include "gui/app_updater.hpp"
+#include "gui/app_paths.hpp"
 #include <functional>
 #include "gui/table_browser.hpp"
 #include "gui/theme.hpp"
@@ -56,6 +57,23 @@ int main(int argc, char** argv) {
         std::printf("  %s: %s\n", what, ok ? "OK" : "FAILED");
         failed += ok ? 0 : 1;
     };
+    // A game started from the AppImage on an older system: the C++ library
+    // folder its AppRun put first is not passed on; other folders are.
+    {
+        QProcessEnvironment env;
+        env.insert("WOLFCE_BUNDLED_LIBSTDCXX", "/tmp/.mount_x/usr/optional/libstdc++");
+        env.insert("LD_LIBRARY_PATH", "/tmp/.mount_x/usr/optional/libstdc++:/opt/game/lib");
+        const QProcessEnvironment game = ce::gui::gameEnvironment(env);
+        QProcessEnvironment alone;
+        alone.insert("WOLFCE_BUNDLED_LIBSTDCXX", "/tmp/.mount_x/usr/optional/libstdc++");
+        alone.insert("LD_LIBRARY_PATH", "/tmp/.mount_x/usr/optional/libstdc++");
+        QProcessEnvironment plain;
+        plain.insert("LD_LIBRARY_PATH", "/opt/game/lib");
+        check("a started game gets the system's C++ library, not the AppImage's",
+              game.value("LD_LIBRARY_PATH") == "/opt/game/lib" && !game.contains("WOLFCE_BUNDLED_LIBSTDCXX") &&
+              !ce::gui::gameEnvironment(alone).contains("LD_LIBRARY_PATH") &&
+              ce::gui::gameEnvironment(plain).value("LD_LIBRARY_PATH") == "/opt/game/lib");
+    }
     QTemporaryDir dir;
     const QString appImage = dir.path() + "/WolfCE.AppImage";
     { QFile f(appImage); f.open(QIODevice::WriteOnly); f.write("the old version"); }

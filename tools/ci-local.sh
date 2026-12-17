@@ -210,6 +210,9 @@ jobs_only() {
     start_podman
     local log="$home/logs/$(date +%Y%m%d-%H%M%S)-jobs.log" status=0 args=() j
     for j in "$@"; do args+=(-j "$j"); done
+    # A job of release.yml needs its tag (the version job checks it):
+    # RELEASE_TAG=v1.2.3 tools/ci-local.sh job appimage-base
+    [ -n "${RELEASE_TAG:-}" ] && args+=(--input "tag=$RELEASE_TAG")
     run_act "$log" workflow_dispatch -W .github/workflows/ "${args[@]}" || status=$?
     summary "$log" "$status"
     return "$status"

@@ -74,7 +74,29 @@ cmake -S "$vm_build/capstone-source" -B "$vm_build/capstone-build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCAPSTONE_BUILD_TESTS=OFF \
     -DCAPSTONE_BUILD_CSTOOL=OFF -DCAPSTONE_ARCHITECTURE_DEFAULT=OFF "-DCAPSTONE_${capstone_arch}_SUPPORT=ON" >/dev/null
 cmake --build "$vm_build/capstone-build" -j"$jobs"
-cmake -S test/isa_vm -B "$vm_build/driver-build" -G Ninja \
+# Keystone where it assembles for the guest (armhf): the commit FetchContent
+# pins in CMakeLists.txt, cloned by its SHA, with the same source patch.
+keystone=()
+if [ "$isa" = armhf ]; then
+    keystone_commit=dc7932ef2b2c4a793836caec6ecab485005139d6
+    keystone_source="${CECORE_VM_KEYSTONE_SOURCE:-$vm_build/keystone-source}"
+    if [ ! -d "$keystone_source/.git" ]; then
+        rm -rf "$keystone_source"
+        git init -q "$keystone_source"
+        git -C "$keystone_source" fetch -q --depth 1 https://github.com/keystone-engine/keystone.git "$keystone_commit"
+        git -C "$keystone_source" checkout -q FETCH_HEAD
+    fi
+    [ "$(git -C "$keystone_source" rev-parse HEAD)" = "$keystone_commit" ]
+    (cd "$keystone_source" && cmake -P "$OLDPWD/cmake/patch_keystone.cmake")
+    cmake -S "$keystone_source" -B "$vm_build/keystone-build" -G Ninja \
+        -DCMAKE_C_COMPILER="$triplet-gcc" -DCMAKE_CXX_COMPILER="$triplet-g++" \
+        -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR="$processor" -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_LIBS_ONLY=ON -DBUILD_SHARED_LIBS=OFF -DLLVM_TARGETS_TO_BUILD=ARM >/dev/null
+    cmake --build "$vm_build/keystone-build" --target keystone -j"$jobs"
+    keystone=(-DCECORE_VM_KEYSTONE_INCLUDE="$keystone_source/include"
+              -DCECORE_VM_KEYSTONE_LIBRARY="$vm_build/keystone-build/llvm/lib/libkeystone.a")
+fi
+cmake -S test/isa_vm -B "$vm_build/driver-build" -G Ninja "${keystone[@]}" \
     -DCMAKE_C_COMPILER="$triplet-gcc" -DCMAKE_CXX_COMPILER="$triplet-g++" \
     -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR="$processor" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$vm_build" -DCECORE_ISA_FIXTURE_FLAGS="$fixture_flags" \

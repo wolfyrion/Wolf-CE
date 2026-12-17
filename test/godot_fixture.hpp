@@ -21,6 +21,12 @@ struct StringNameData {
 // aligned to 16 (godot_fixture --godot45).
 inline bool g_godot45 = false;
 
+// Godot 4.8: GDScriptInstance keeps its members in a LocalVector (a u32
+// count and a u32 capacity, then the data pointer, no CowData header), and a
+// small helper script's instance comes before the player's
+// (godot_fixture --godot48, which also sets g_godot45).
+inline bool g_godot48 = false;
+
 // CowData: a 64-bit refcount and size before the data, as in Godot 4.3; from
 // 4.5, refcount, capacity, size and 8 bytes of padding.
 template <typename T>
@@ -292,6 +298,14 @@ inline FakeGodotGame buildFakeGodotGame(bool godot3 = false) {
     instance->script = script;
     instance->members = members;
     player->scriptInstance = instance;
+    if (g_godot48) {
+        // The same Variants without the CowData header; count 5, capacity 8.
+        auto* local = static_cast<Variant*>(std::calloc(8, sizeof(Variant)));
+        std::memcpy(static_cast<void*>(local), members, 5 * sizeof(Variant));
+        members = local;
+        instance->members = local;
+        instance->writeProxy = reinterpret_cast<void*>((uint64_t(8) << 32) | 5);
+    }
 
     if (godot3) {
         delete[] slotArray;
@@ -306,6 +320,29 @@ inline FakeGodotGame buildFakeGodotGame(bool godot3 = false) {
         members[4].data[0] = reinterpret_cast<uint64_t>(badge);
         g_godot3Objects = map;
         return FakeGodotGame{player, members};
+    }
+    if (g_godot48) {
+        // A helper node (a draw helper, say) whose script has one variable,
+        // the instance list's first: its offsets must not decide alone.
+        auto* helperScript = new GDScript;
+        auto* only = new MemberElement;
+        only->key = dynamicName("owner_ref");
+        helperScript->head = helperScript->tailElement = only;
+        helperScript->count = 1;
+        auto* helper = new Sprite2D;
+        helper->name = dynamicName("Helper");
+        auto* helperMembers = static_cast<Variant*>(std::calloc(1, sizeof(Variant)));
+        helperMembers[0].type = 2;
+        helperMembers[0].data[0] = 7;
+        auto* helperInstance = new GDScriptInstance;
+        helperInstance->owner = helper;
+        helperInstance->script = helperScript;
+        helperInstance->members = helperMembers;
+        helperInstance->writeProxy = reinterpret_cast<void*>((uint64_t(1) << 32) | 1);
+        helper->scriptInstance = helperInstance;
+        addObject(slotArray, 3, helperScript, 0x17, true);
+        addObject(slotArray, 4, helper, 0x18, false);
+        helperInstance->ownerId = helper->instanceId;
     }
     addObject(slotArray, 1, plain, 0x11, false);
     addObject(slotArray, 2, script, 0x12, true);

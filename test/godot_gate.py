@@ -176,7 +176,8 @@ def exercise(label, game, classes=GODOT4_CLASSES, dictionaries=False):
 with tempfile.TemporaryDirectory() as temp:
     fixture = pathlib.Path(temp) / "godot_fixture"
     subprocess.run(["g++", "-std=c++17", "-O1", "-o", str(fixture), str(here / "godot_fixture.cpp")], check=True)
-    for flags, label in (([], "fixture"), (["--godot3"], "Godot 3 fixture"), (["--godot45"], "Godot 4.5 fixture")):
+    for flags, label in (([], "fixture"), (["--godot3"], "Godot 3 fixture"), (["--godot45"], "Godot 4.5 fixture"),
+                         (["--godot48"], "Godot 4.8 fixture")):
         game = subprocess.Popen([str(fixture)] + flags, stdout=subprocess.PIPE, text=True)
         try:
             exercise(label, game)

@@ -4,13 +4,19 @@
 // through the address the reader gives.
 #include "godot_fixture.hpp"
 
+#include <sys/prctl.h>
+
 #include <chrono>
 #include <cstring>
 #include <thread>
 
-// godot_fixture [--godot3 | --godot45]
+// godot_fixture [--godot3 | --godot45 | --godot48]
 int main(int argc, char** argv) {
-    g_godot45 = argc > 1 && !std::strcmp(argv[1], "--godot45");
+    // Let the reader in under Yama's ptrace_scope 1 without a capability,
+    // as Wine does for its games.
+    prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+    g_godot48 = argc > 1 && !std::strcmp(argv[1], "--godot48");
+    g_godot45 = g_godot48 || (argc > 1 && !std::strcmp(argv[1], "--godot45"));
     const FakeGodotGame game = buildFakeGodotGame(argc > 1 && !std::strcmp(argv[1], "--godot3"));
     CharacterBody3D* player = game.player;
     Variant* members = game.members;

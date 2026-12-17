@@ -5,6 +5,9 @@
 // scanner, symbol loader and disassembler. Nothing is emulated or faked: the
 // guest kernel provides ptrace, /proc and process_vm_readv/writev.
 #include "arch/disassembler.hpp"
+#ifdef CECORE_ISA_ASSEMBLER
+#include "arch/assembler.hpp"
+#endif
 #include "core/target_capabilities.hpp"
 #include "debug/code_finder.hpp"
 #include "debug/debug_session.hpp"
@@ -171,6 +174,30 @@ static int run() {
         std::printf("ISA_VM_DISASM unavailable: %s\n", architecture.error().c_str());
     }
     check(decoded, "the writer's instructions decode with the native instruction set");
+#ifdef CECORE_ISA_ASSEMBLER
+    {
+        // Keystone assembles for the program's instruction set at the writer's
+        // address, the bytes go into its code through process memory, and the
+        // program runs them; its own code is put back afterwards.
+#if defined(__arm__)
+        const auto asmArch = (writer & 1) ? AsmArch::ARMThumb : AsmArch::ARM32;
+        const std::string text = "movw r0, #0x1234\nmovt r0, #0x56\nbx lr";
+#endif
+        constexpr long expected = 0x561234;
+        Assembler assembler(asmArch);
+        auto bytes = assembler.assemble(text, codeAddress);
+        std::vector<uint8_t> original(bytes ? bytes->size() : 0);
+        bool saved = bytes && process.read(codeAddress, original.data(), original.size()) &&
+                     process.write(codeAddress, bytes->data(), bytes->size());
+        long ran = saved ? fixture.command('b') : -1;
+        bool restored = saved && process.write(codeAddress, original.data(), original.size());
+        long after = restored ? fixture.command('r') : -1;
+        if (!bytes) std::printf("ISA_VM_ASSEMBLE error: %s\n", bytes.error().c_str());
+        else std::printf("ISA_VM_ASSEMBLE %zu bytes, the program returned %#lx\n", bytes->size(), (unsigned long)ran);
+        check(bytes && ran == expected && restored && after == 7654322,
+              "code assembled for the program's instruction set runs in it, and its own code comes back");
+    }
+#endif
     if (!native.isX86() && native.architecture != CpuArchitecture::Arm64) {
         // No allocation, native-call, watchpoint or debugger backend exists for
         // this instruction set: each real API must refuse with its reason.

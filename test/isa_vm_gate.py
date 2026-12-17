@@ -118,6 +118,8 @@ def main():
         frontends = sum(1 for _, name in report["checks"] if "cescan" in name)
         if args.frontend and frontends < 4:
             raise RuntimeError("the guest did not run the CLI and Lua frontend checks")
+        if args.expect_architecture == "ARM32" and not any("assembled" in name for _, name in report["checks"]):
+            raise RuntimeError("the ARM32 guest did not assemble and run code in the program")
         if expected not in output or "ISA_VM_CHECK FAILED" in output or len(report["checks"]) < 9:
             raise RuntimeError(f"required {args.expect_architecture} guest checks failed")
         report["status"] = "passed"

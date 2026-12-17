@@ -63,7 +63,9 @@ game and drew the overlay inside its frames. Not yet on a Steam Deck itself.
 AppImage. It needs a distribution with glibc 2.35 or newer (Ubuntu 22.04+,
 Linux Mint 21+, Debian 12+, Fedora 36+, Arch, CachyOS): since 2.2.23 it is
 built on Ubuntu 22.04, with Qt 6.8 and gcc 13's C++ library inside (used
-only where the system's is older). It uses the libraries every desktop has and
+only where the system's is older). The 2.2.23 AppImage was started with no
+network in plain containers of Ubuntu 22.04, Debian 12 and Fedora 36 with
+only a desktop's libraries added (`packaging/check-appimage-base.sh`). It uses the libraries every desktop has and
 carries the rest: X11 and xcb, EGL and OpenGL from libglvnd, HarfBuzz,
 FreeType, fontconfig, and the Kerberos and libgpg-error base libraries. A
 minimal or server install may need them added. The 2.2.1 AppImage was

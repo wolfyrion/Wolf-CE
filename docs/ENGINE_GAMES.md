@@ -79,6 +79,7 @@ game.
 | Game | Godot | Checked |
 |---|---|---|
 | Until Then | 4.1.4, custom build | running, under Proton (2026-11-29): ObjectDB found, 5,291 objects, nodes by name (`Game`, `Store`, `Story`) and their GDScript variables with addresses; the game kept running |
+| ARISTOS | 4.8 (Windows build) | running, under Proton (2026-12-17): a script instance's variables are a LocalVector since 4.8, read since this check; the game screen, player and Config variables by name, god mode, lives, energy, super charge and power-up times written from a table (`ARISTOS.CT`, Lua by variable name) |
 
 ## GameMaker and RPG Maker
 

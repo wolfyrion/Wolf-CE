@@ -46,6 +46,21 @@ add_executable(init ../isa_vm_integration.cpp)
 set_target_properties(init PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_compile_options(init PRIVATE -O2)
 target_link_libraries(init PRIVATE isa_core)
+
+# Keystone for the guest's instruction set, where it has an assembler (armhf):
+# the driver then assembles code, writes it into the program and runs it.
+if(CECORE_VM_KEYSTONE_LIBRARY)
+    if(NOT EXISTS "${CECORE_VM_KEYSTONE_LIBRARY}" OR NOT EXISTS "${CECORE_VM_KEYSTONE_INCLUDE}/keystone/keystone.h")
+        message(FATAL_ERROR "CECORE_VM_KEYSTONE_LIBRARY is set but the guest Keystone build is missing")
+    endif()
+    add_library(isa_assembler STATIC ${ROOT}/arch/assembler.cpp ${ROOT}/core/expression.cpp)
+    set_target_properties(isa_assembler PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+    target_include_directories(isa_assembler PUBLIC "${ROOT}" "${CECORE_VM_KEYSTONE_INCLUDE}")
+    target_compile_options(isa_assembler PRIVATE -O2)
+    target_link_libraries(isa_assembler PUBLIC isa_core "${CECORE_VM_KEYSTONE_LIBRARY}")
+    target_link_libraries(init PRIVATE isa_assembler)
+    target_compile_definitions(init PRIVATE CECORE_ISA_ASSEMBLER=1)
+endif()
 target_link_options(init PRIVATE -static)
 
 # CECORE_ISA_FIXTURE_FLAGS selects another program ABI on the same ISA (-mx32).

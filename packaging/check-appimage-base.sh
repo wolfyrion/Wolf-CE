@@ -16,7 +16,10 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --appimage-extract > /dev/null
 root="$work/squashfs-root"
 fail=0
 
-system_cxx="$(objdump -T "$(readlink -f /usr/lib/x86_64-linux-gnu/libstdc++.so.6)" | grep -o 'GLIBCXX_[0-9.]*' | sort -uV | tail -1)"
+# The system's libstdc++, where Debian and Ubuntu (lib/x86_64-linux-gnu) or
+# Fedora (lib64) keep it.
+system_lib="$(ldconfig -p | sed -n 's/^[[:space:]]*libstdc++\.so\.6 (libc6,x86-64[^)]*) => //p' | head -1)"
+system_cxx="$( { objdump -T "$(readlink -f "$system_lib")" 2>/dev/null || true; } | grep -o 'GLIBCXX_[0-9.]*' | sort -uV | tail -1 || true)"
 while IFS= read -r -d '' f; do
     file -b "$f" | grep -q '^ELF 64-bit' || continue
     case "$f" in "$root"/usr/optional/*) continue ;; esac

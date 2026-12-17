@@ -301,8 +301,8 @@
      "evidence": "tools/arm64-vm-frontends.sh with WOLFCE_VM_ARCH=armhf: Wolf CE built natively in a full 32-bit ARM Ubuntu VM (QEMU virt, cortex-a15), frontend_target_gate 34 of 34 on 2026-11-26 (docs/compatibility-evidence/armhf-vm-frontends-targets.json): pointer scans from the CLI, Lua pointerScan and the GUI, also over ceserver"
     },
     "C5": {
-     "state": "B",
-     "evidence": "isa_vm_gate armhf guest (static cecore driver as /init, Ubuntu 6.8 armhf kernel on QEMU virt, Thumb-2 program; CI): Thumb decoding of the writer (EABI interworking bit); ARM/Thumb assembly via Keystone covered by unit checks"
+     "state": "V",
+     "evidence": "isa_vm_gate armhf guest (static cecore driver as /init, Ubuntu 6.8 armhf kernel on QEMU virt, Thumb-2 program; local CI and CI): Capstone decodes the writer (EABI interworking bit), and Keystone (cross-built static, ARM target) assembles Thumb movw/movt/bx at the writer's address; the bytes are written into the running program's code, the program runs them and returns 0x561234, and its own code is restored"
     },
     "C6": {
      "state": "B",

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <tuple>
 #include <set>
 #include <unordered_set>
 
@@ -457,18 +458,33 @@ GodotLayout learnGodotLayout(ProcessHandle& process, const std::vector<GodotObje
     if (!layout.scriptInstance) return layout;
 
     // The instance's script, the script's member names, and the instance's
-    // member Variants: learned together on the first instance where all
-    // three agree.
+    // member Variants: each instance where all three agree votes for its
+    // offsets, by its number of members, so a script of one or two
+    // variables that agrees by chance does not decide (Godot 4.8's first
+    // instances are small helper scripts).
+    struct Offsets {
+        size_t script = 0, names = 0, members = 0;
+        bool inMap = false, local = false;
+        bool operator<(const Offsets& o) const {
+            return std::tie(script, names, members, inMap, local) <
+                   std::tie(o.script, o.names, o.members, o.inMap, o.local);
+        }
+    };
+    std::map<Offsets, size_t> layoutVotes;
+    size_t voters = 0;
     for (const auto& [object, instance] : instances) {
+        if (voters >= 64) break;
         auto pointer = readU64(process, object + layout.scriptInstance);
         if (!pointer || *pointer != instance) continue;
         std::vector<uint64_t> body(0x100 / 8);
         if (!readExact(process, instance, body.data(), body.size() * 8)) continue;
-        for (size_t s = 1; s < 8 && !layout.instanceMembers; ++s) {
+        std::optional<Offsets> found;
+        size_t weight = 0;
+        for (size_t s = 1; s < 8 && !found; ++s) {
             if (!scripts.count(body[s])) continue;
             std::vector<uint64_t> script(0x1000 / 8);
             if (!readExact(process, body[s], script.data(), script.size() * 8)) continue;
-            for (size_t m = 1; m < script.size() && !layout.instanceMembers; ++m) {
+            for (size_t m = 1; m < script.size() && !found; ++m) {
                 if (!plausiblePointer(script[m])) continue;
                 bool inMap = false;
                 auto names = memberNames(process, script[m]);
@@ -479,18 +495,32 @@ GodotLayout learnGodotLayout(ProcessHandle& process, const std::vector<GodotObje
                 if (!names) continue;
                 for (size_t v = s + 1; v < body.size(); ++v) {
                     if (!plausiblePointer(body[v])) continue;
-                    auto count = cowSize(process, body[v]);
+                    // Godot 4.8 keeps the members in a LocalVector: a u32
+                    // count and a u32 capacity, then the data pointer.
+                    // Earlier versions use a Vector, its size before the data.
+                    const uint64_t local = body[v - 1];
+                    const bool isLocal = uint32_t(local) == names->size() && (local >> 32) >= names->size() &&
+                                         (local >> 32) < (uint64_t(1) << 20);
+                    auto count = isLocal ? std::optional<uint64_t>(uint32_t(local)) : cowSize(process, body[v]);
                     if (!count || *count != names->size() || !plausibleVariants(process, body[v], *count)) continue;
-                    layout.instanceScript = s * 8;
-                    layout.scriptMembers = m * 8;
-                    layout.instanceMembers = v * 8;
-                    layout.membersInMap = inMap;
+                    found = Offsets{s * 8, m * 8, v * 8, inMap, isLocal};
+                    weight = names->size();
                     break;
                 }
             }
         }
-        if (layout.instanceMembers) break;
+        if (found) { layoutVotes[*found] += weight; ++voters; }
     }
+    size_t best = 0;
+    for (const auto& [offsets, weight] : layoutVotes)
+        if (weight > best) {
+            best = weight;
+            layout.instanceScript = offsets.script;
+            layout.scriptMembers = offsets.names;
+            layout.instanceMembers = offsets.members;
+            layout.membersInMap = offsets.inMap;
+            layout.membersLocal = offsets.local;
+        }
     return layout;
 }
 
@@ -654,7 +684,12 @@ std::vector<GodotMember> godotScriptMembers(ProcessHandle& process, const GodotL
     } else if (head) {
         names = memberNames(process, *head);
     }
-    auto count = cowSize(process, *data);
+    std::optional<uint64_t> count;
+    if (layout.membersLocal) {
+        if (auto word = readU64(process, *instance + layout.instanceMembers - 8)) count = uint32_t(*word);
+    } else {
+        count = cowSize(process, *data);
+    }
     if (!names || !count || *count != names->size()) return out;
     for (const auto& [index, name] : *names) {
         GodotMember m = readGodotVariant(process, *data + uintptr_t(index) * kVariantSize, layout.major);

@@ -71,6 +71,7 @@ State state(lua_State* L, std::vector<GodotObject>& objects) {
         s.db.major = static_cast<int>(field(L, "major"));
         s.layout.major = s.db.major;
         s.layout.membersInMap = field(L, "map") != 0;
+        s.layout.membersLocal = field(L, "local") != 0;
         s.layout.nodeName = static_cast<size_t>(field(L, "name"));
         s.layout.scriptInstance = static_cast<size_t>(field(L, "instance"));
         s.layout.instanceScript = static_cast<size_t>(field(L, "script"));
@@ -110,6 +111,7 @@ State state(lua_State* L, std::vector<GodotObject>& objects) {
     setField(L, "id", s.db.idOffset);
     setField(L, "major", static_cast<uint64_t>(s.db.major));
     setField(L, "map", s.layout.membersInMap ? 1 : 0);
+    setField(L, "local", s.layout.membersLocal ? 1 : 0);
     setField(L, "name", s.layout.nodeName);
     setField(L, "instance", s.layout.scriptInstance);
     setField(L, "script", s.layout.instanceScript);

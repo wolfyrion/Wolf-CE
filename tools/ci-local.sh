@@ -213,6 +213,8 @@ jobs_only() {
     # A job of release.yml needs its tag (the version job checks it):
     # RELEASE_TAG=v1.2.3 tools/ci-local.sh job appimage-base
     [ -n "${RELEASE_TAG:-}" ] && args+=(--input "tag=$RELEASE_TAG")
+    # One entry of a matrix job: ACT_MATRIX=isa:armhf tools/ci-local.sh job isa-guest
+    [ -n "${ACT_MATRIX:-}" ] && args+=(--matrix "$ACT_MATRIX")
     run_act "$log" workflow_dispatch -W .github/workflows/ "${args[@]}" || status=$?
     summary "$log" "$status"
     return "$status"

@@ -3,6 +3,13 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.24: Godot 4.8 script variables (2026-12-17)
+
+- Godot 4.8 games: script variables are read again (4.8 keeps them in a
+  LocalVector); checked on ARISTOS under Proton.
+- The AppImage was also started offline on plain Debian 12 and Fedora 36,
+  and the AppImage catalog's own test passes on 2.2.23.
+
 ## v2.2.23: The AppImage runs on Ubuntu 22.04 (2026-12-17)
 
 - The AppImage and the portable app now run on distributions with glibc

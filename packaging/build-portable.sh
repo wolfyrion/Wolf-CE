@@ -5,8 +5,9 @@
 # repos use AVX2) and a very new glibc. An AppImage bundles the libraries it
 # was built with, so it is built here against Ubuntu 24.04, whose packages
 # target baseline x86-64: it runs on any 64-bit Intel or AMD CPU, on
-# distributions with glibc 2.39 or newer. Ubuntu 24.04 is also what the
-# release workflow uses. GCC 13 there is the oldest that has std::format.
+# distributions with glibc 2.39 or newer. GCC 13 there is the oldest that
+# has std::format. The release builds its AppImage on Ubuntu 22.04 instead
+# (the appimage-base job of release.yml), so it runs from glibc 2.35.
 #
 # Usage: packaging/build-portable.sh            (needs podman or docker)
 # Output in dist/:

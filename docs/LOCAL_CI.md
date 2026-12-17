@@ -174,7 +174,10 @@ First passed on 24 November 2026.
 
 - Read the failed step in the summary, then its output in the log
   (`grep -n "❌" ~/.cache/wolfce-ci/logs/<run>.log`).
-- Rerun just that job: `tools/ci-local.sh job <name>`.
+- Rerun just that job: `tools/ci-local.sh job <name>`. One entry of a
+  matrix job: `ACT_MATRIX=isa:armhf tools/ci-local.sh job isa-guest`; a
+  job of `release.yml` needs its tag: `RELEASE_TAG=vX.Y.Z tools/ci-local.sh
+  job appimage-base`.
 - A job that passes on GitHub but not here, or the other way round, usually
   depends on the kernel: your PC runs its own kernel under the containers,
   while GitHub runs Ubuntu's.

@@ -70,7 +70,7 @@ $ wolfce-cli godot <pid> --members Player
   the player's `skin_tone`. `tools/check-engines.sh` downloads 4.7.2 and
   3.6.3 and runs it in a container. Without them the gate runs
   `test/godot_fixture.cpp`, a process laid out the same way, as Godot 4, with
-  `--godot3` as Godot 3 and with `--godot45` as Godot 4.5 and later.
+  `--godot3` as Godot 3, with `--godot45` as Godot 4.5 and later and with `--godot48` as Godot 4.8.
 - Godot's C# games (the .NET build) run on .NET: their classes and fields are
   read like any .NET game's (Game Engines > Unity and .NET browser, Lua's
   `getDotNetDataCollector`, the Appearance Finder, `find_appearance`). Godot
@@ -83,6 +83,12 @@ $ wolfce-cli godot <pid> --members Player
   a CowData has a capacity before its size, with the data aligned to 16 (the
   size is 16 bytes before the data). The size's place is learned from a node
   name whose length is known.
+- Godot 4.8 keeps a script instance's variables in a `LocalVector` (a
+  32-bit count and capacity, then the data pointer) instead of a
+  `Vector<Variant>`. Each script instance that agrees with a layout votes
+  for it by its number of variables, so a small helper script that agrees
+  by chance does not decide. Checked on ARISTOS (Godot 4.8, Windows build
+  under Proton) and by the gate's `--godot48` fixture.
 
 In the Structure Dissector, **Type as Godot...** on an object's address
 shows its GDScript variables: Godot keeps them in an array of Variants of
@@ -120,5 +126,3 @@ ObjectDB and the offsets are found once per process.
 - Packed arrays (`PackedInt32Array` and the like), and engine properties
   such as a node's position (their offsets are C++ fields, not script
   variables).
-- Windows Godot games under Proton: the official Windows builds are made
-  with MinGW, so RTTI should read the same, but this is untested.

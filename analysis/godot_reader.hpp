@@ -60,6 +60,7 @@ struct GodotLayout {
     size_t instanceMembers = 0;   // GDScriptInstance: Vector<Variant> members (its data pointer)
     size_t scriptMembers = 0;     // GDScript: member_indices, a HashMap's head element (Godot 4) or a Map's root (Godot 3)
     bool membersInMap = false;    // Godot 3: member_indices is a Map, its nil element right after the root
+    bool membersLocal = false;    // Godot 4.8: members is a LocalVector, its u32 count and capacity right before the data pointer
     int major = 4;                // the Godot major version, for the Variant type names
 };
 

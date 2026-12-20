@@ -451,7 +451,7 @@ Result<void> checkRseqSection(pid_t tid,uintptr_t at) {
 
 std::expected<uintptr_t,std::error_code> existingSyscallInstruction(
     pid_t tid,int memoryFd,const TargetSyscallPlan& plan,InstructionMode instructionMode,
-    MemorySyscall operation,const std::array<uint64_t,6>& arguments) {
+    MemorySyscall operation,const std::array<uint64_t,6>& arguments,uintptr_t avoid=UINTPTR_MAX) {
     std::ifstream maps("/proc/"+std::to_string(tid)+"/maps");
     if (!maps) return std::unexpected(errno ? currentError() : std::make_error_code(std::errc::io_error));
     auto nativePageSize=sysconf(_SC_PAGESIZE);
@@ -505,8 +505,11 @@ std::expected<uintptr_t,std::error_code> existingSyscallInstruction(
         }
         // Wine's PE mappings can contain Windows syscall opcodes interpreted
         // by its dispatcher. Use verified Unix ELF code of the execution ISA.
-        if (!module || module->instructionMode!=instructionMode ||
-            permissions[2]!='x' || permissions[1]=='w') continue;
+        // ARM ELF code mixes ARM and Thumb: any executable ARM module can
+        // hold the Thumb form of the instruction.
+        const bool sameIsa=module && (module->instructionMode==instructionMode ||
+            (instructionMode==InstructionMode::Thumb && module->instructionMode==InstructionMode::Arm));
+        if (!sameIsa || permissions[2]!='x' || permissions[1]=='w') continue;
         if (instructionMode==InstructionMode::X86_32) {
             if (start>UINT32_MAX) continue;
             end=std::min<unsigned long long>(end,UINT64_C(0x100000000));
@@ -520,7 +523,11 @@ std::expected<uintptr_t,std::error_code> existingSyscallInstruction(
             auto found=bytes.begin();
             while ((found=std::search(found,limit,plan.instruction.begin(),plan.instruction.end()))!=limit) {
                 uintptr_t address=at+static_cast<uintptr_t>(found-bytes.begin());
-                bool aligned=instructionMode!=InstructionMode::Aarch64 || address%4==0;
+                const uintptr_t alignment=instructionMode==InstructionMode::Aarch64 || instructionMode==InstructionMode::Arm ? 4 :
+                    instructionMode==InstructionMode::Thumb ? 2 : 1;
+                // The CPU decodes the bytes at an aligned address as this
+                // instruction whatever the compiler meant them to be.
+                bool aligned=address%alignment==0 && address!=avoid;
                 bool destructive=operation==MemorySyscall::Unmap ||
                     (operation==MemorySyscall::Protect && !(arguments[2]&PROT_EXEC)) ||
                     (operation==MemorySyscall::Map && (arguments[3]&MAP_FIXED));
@@ -1644,6 +1651,73 @@ static std::expected<void, TargetSyscallFailure> useExistingSyscall(pid_t tid, [
     return {};
 }
 
+#if defined(__arm__)
+// True when a seccomp filter guards the thread's system calls.
+static std::expected<bool,std::error_code> seccompFiltered(pid_t tid) {
+    std::ifstream status("/proc/"+std::to_string(tid)+"/status");
+    if (!status) return std::unexpected(errno ? currentError() : std::make_error_code(std::errc::io_error));
+    std::string line;
+    while (std::getline(status,line))
+        if (line.rfind("Seccomp:",0)==0) return line.find_first_not_of(" \t",8)!=std::string::npos &&
+            line[line.find_first_not_of(" \t",8)]!='0';
+    return false; // A kernel without seccomp.
+}
+
+// An ARM32 thread borrows an SVC instruction from the program's executable
+// code, in ARM state when one exists and otherwise in Thumb state. The
+// instruction the thread stopped at is never borrowed: when it is the restart
+// address of an interrupted system call the kernel would restart that call
+// with the borrowed registers.
+static std::expected<void, TargetSyscallFailure> useExistingArm32Syscall(pid_t tid, const TargetMachine& host,
+    int memoryFd, MemorySyscall operation, const std::array<uint64_t, 6>& arguments, uintptr_t stoppedAt,
+    InstructionMode& executionMode, std::expected<TargetSyscallPlan, std::error_code>& plan, uintptr_t& address) {
+    for (const auto candidate : {InstructionMode::Arm, InstructionMode::Thumb}) {
+        auto candidatePlan=targetSyscallPlan(host,candidate,operation,arguments);
+        if (!candidatePlan) return std::unexpected(candidatePlan.error());
+        auto found=existingSyscallInstruction(tid,memoryFd,*candidatePlan,candidate,operation,arguments,stoppedAt);
+        if (found) {
+            executionMode=candidate;
+            plan=std::move(candidatePlan);
+            address=*found;
+            return {};
+        }
+        if (found.error()!=std::errc::not_supported) return std::unexpected(found.error());
+    }
+    return unsupported();
+}
+
+// Runs the thread from the borrowed SVC to its system call's exit stop, as
+// ARM32 Linux has no single step. True at the exit stop; false when another
+// stop (a signal) came before the system call began, with status holding it.
+// A system call stop reports SIGTRAP as its si_code (with 0x80 under
+// PTRACE_O_TRACESYSGOOD) and, since Linux 5.3, entry (1) or exit (2) as its
+// event message.
+static std::expected<bool,std::error_code> runToSyscallExit(pid_t tid,int& status) {
+    for (int stop=0;stop<2;++stop) {
+        if (ptrace(PTRACE_SYSCALL,tid,nullptr,nullptr)<0) return std::unexpected(currentError());
+        if (waitStopped(tid,status)!=tid || !WIFSTOPPED(status))
+            return std::unexpected(std::make_error_code(std::errc::no_such_process));
+        bool syscallStop=(status>>16)==0 && (WSTOPSIG(status)&0x7f)==SIGTRAP;
+        unsigned long message=0;
+        if (syscallStop) {
+            siginfo_t info{};
+            if (ptrace(PTRACE_GETSIGINFO,tid,nullptr,&info)<0) return std::unexpected(currentError());
+            syscallStop=info.si_signo==SIGTRAP && (info.si_code==SIGTRAP || info.si_code==(SIGTRAP|0x80));
+        }
+        if (syscallStop && ptrace(PTRACE_GETEVENTMSG,tid,nullptr,&message)<0) return std::unexpected(currentError());
+        if (stop==0) {
+            // Nothing has run yet: a signal stop is the caller's to redeliver.
+            if (!syscallStop || message!=1) return false;
+        } else if (!syscallStop || message!=2) {
+            // Signals and stops wait for the return to user mode, so the
+            // stop after an entry stop is its exit stop.
+            return std::unexpected(std::make_error_code(std::errc::interrupted));
+        }
+    }
+    return true;
+}
+#endif
+
 #if defined(__x86_64__)
 // A restartable system call entered through the other ABI than the thread's
 // mode: keep what its restart needs (the entry instruction and an image proving
@@ -1847,12 +1921,27 @@ std::expected<uint64_t, TargetSyscallFailure> MemorySyscallSteps::runMemorySysca
     const std::optional<X86SyscallInfo> originalEntry = *entry;
 #endif
     const bool arm32=executionMode==InstructionMode::Arm || executionMode==InstructionMode::Thumb;
+    // 32-bit ARM runs the call either in caller-owned private scratch code,
+    // ended by a private trap, or (on an ARM32 kernel) at an SVC instruction
+    // the program already maps, stopped at the system call's exit: the
+    // kernel has no single step there.
+    const bool arm32Borrowed=arm32 && !(alreadyStopped && scratch && !existingOnly);
     if (arm32) {
-        // Full borrowed-site and parked-syscall adapters remain separate.
-        // This path executes only in caller-owned private scratch code.
-        if (!alreadyStopped || !scratch || existingOnly || host.architecture!=CpuArchitecture::Arm32 ||
+        if (host.architecture!=CpuArchitecture::Arm32 ||
             host.abi!=TargetAbi::LinuxArmEabi || host.byteOrder!=ByteOrder::Little ||
             host.instructionByteOrder!=ByteOrder::Little) return unsupported();
+#if !defined(__arm__)
+        // An ARM64 kernel running ARM32 code keeps the private scratch path.
+        if (arm32Borrowed) return unsupported();
+#else
+        // Under a seccomp filter the call could be refused with a signal the
+        // exit stop does not show; leave such a program alone.
+        if (arm32Borrowed) {
+            auto filtered=seccompFiltered(tid);
+            if (!filtered) return std::unexpected(filtered.error());
+            if (*filtered) return unsupported();
+        }
+#endif
 #if defined(__aarch64__) || defined(__arm__)
         const int32_t value=static_cast<int32_t>(original->arm[0]);
         if (value==-512 || value==-513 || value==-514 || value==-516) return unsupported();
@@ -1870,8 +1959,8 @@ std::expected<uint64_t, TargetSyscallFailure> MemorySyscallSteps::runMemorySysca
     }
 #endif
     if (!plan) return std::unexpected(plan.error());
-    const auto syscallSize=plan->instruction.size();
-    if (arm32) {
+    auto syscallSize=plan->instruction.size();
+    if (arm32 && !arm32Borrowed) {
         const std::vector<uint8_t> trap=executionMode==InstructionMode::Thumb ?
             std::vector<uint8_t>{0x01,0xde} : std::vector<uint8_t>{0xf0,0x01,0xf0,0xe7};
         plan->instruction.insert(plan->instruction.end(),trap.begin(),trap.end());
@@ -1906,6 +1995,14 @@ std::expected<uint64_t, TargetSyscallFailure> MemorySyscallSteps::runMemorySysca
 #endif
     recoveryState->memoryFd = open(memoryPath, O_RDONLY | O_CLOEXEC);
     if (recoveryState->memoryFd < 0) return std::unexpected(currentError());
+#if defined(__arm__)
+    if (arm32Borrowed) {
+        if (auto found = useExistingArm32Syscall(tid, host, recoveryState->memoryFd, operation, arguments, pc(*original),
+                                                 executionMode, plan, address); !found)
+            return std::unexpected(found.error());
+        syscallSize=plan->instruction.size();
+    } else
+#endif
     if (!alreadyStopped || existingOnly) {
         if (auto found = useExistingSyscall(tid, host, recoveryState->memoryFd, operation, arguments, executionMode, plan, address); !found)
             return std::unexpected(found.error());
@@ -1916,7 +2013,7 @@ std::expected<uint64_t, TargetSyscallFailure> MemorySyscallSteps::runMemorySysca
         return std::unexpected(prepared.error());
 #endif
     std::vector<SavedWord> words;
-    if (alreadyStopped && !existingOnly) {
+    if (alreadyStopped && !existingOnly && !arm32Borrowed) {
         auto planned = instructionWords(tid, address, *plan);
         if (!planned) return std::unexpected(planned.error());
         words = std::move(*planned);
@@ -1984,6 +2081,12 @@ std::expected<uint64_t, TargetSyscallFailure> MemorySyscallSteps::runMemorySysca
 #endif
     prepare(injected, *plan);
     setPc(injected,address);
+#if defined(__arm__)
+    if (arm32Borrowed) {
+        if (executionMode==InstructionMode::Thumb) injected.arm[16]|=0x20;
+        else injected.arm[16]&=~uint32_t(0x20);
+    }
+#endif
 #if defined(__aarch64__)
     if (!error) {
         int noSyscall = -1; iovec io{&noSyscall, sizeof(noSyscall)};
@@ -2000,8 +2103,18 @@ std::expected<uint64_t, TargetSyscallFailure> MemorySyscallSteps::runMemorySysca
     }
     int pendingSignal = 0;
     if (!error) {
+        bool resumed=false,exitStop=false;
+#if defined(__arm__)
+        if (arm32Borrowed) {
+            auto reached=runToSyscallExit(tid,status);
+            if (!reached) error=reached.error();
+            else { exitStop=*reached; resumed=true; }
+        } else
+#endif
         if (ptrace(arm32 ? PTRACE_CONT : PTRACE_SINGLESTEP,tid,nullptr,nullptr)<0) error=currentError();
         else if (waitStopped(tid, status) != tid || !WIFSTOPPED(status)) error=std::make_error_code(std::errc::no_such_process);
+        else resumed=true;
+        if (!resumed) {}
         else if ((status >> 16) == 0) {
             siginfo_t signalInfo{};
             if (ptrace(PTRACE_GETSIGINFO, tid, nullptr, &signalInfo) < 0) error=currentError();
@@ -2014,7 +2127,9 @@ std::expected<uint64_t, TargetSyscallFailure> MemorySyscallSteps::runMemorySysca
 #endif
             const bool privateTrap=arm32 && signalInfo.si_signo==SIGTRAP && signalInfo.si_code==TRAP_BRKPT &&
                 reinterpret_cast<uintptr_t>(signalInfo.si_addr)==address+syscallSize;
-            if (WSTOPSIG(status)!=SIGTRAP || (arm32 ? !privateTrap : (signalInfo.si_code<=0 && !kernelSyscallStep))) {
+            const bool stray=arm32Borrowed ? !exitStop :
+                WSTOPSIG(status)!=SIGTRAP || (arm32 ? !privateTrap : (signalInfo.si_code<=0 && !kernelSyscallStep));
+            if (stray) {
                 pendingSignal=WSTOPSIG(status); error=std::make_error_code(std::errc::interrupted);
                 if (signalInfo.si_signo==WSTOPSIG(status)) recoveryState->pendingSignalInfo=signalInfo;
             }

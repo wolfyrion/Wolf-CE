@@ -49,7 +49,20 @@ uintptr_t mappedBase(pid_t pid, const std::string& path) {
 
 void spawnChild() {
     if (g_child > 0) {
-        if (::waitpid(g_child, nullptr, WNOHANG) == 0) return;   // still running
+        // No waitpid while the child lives: the server's ptrace thread is its
+        // tracer, and a wait from any thread of this process takes that
+        // thread's ptrace stop notices too (the kernel treats a tracer in the
+        // real parent's own thread group as the parent; __WNOTHREAD does not
+        // help). The server then waits for a stop it never sees, the child
+        // stays stopped, and the harness hangs when it exits. The child's
+        // state is read from /proc instead, and only a zombie is reaped.
+        std::ifstream stat("/proc/" + std::to_string(g_child) + "/stat");
+        std::string line;
+        std::getline(stat, line);
+        const auto close = line.rfind(')');
+        if (close != std::string::npos && close + 2 < line.size() && line[close + 2] != 'Z') return;   // still running
+        siginfo_t info{};
+        ::waitid(P_PID, static_cast<id_t>(g_child), &info, WEXITED | WNOHANG);
         g_child = 0;
     }
     const pid_t child = ::fork();

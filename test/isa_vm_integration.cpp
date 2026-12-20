@@ -197,6 +197,39 @@ static int run() {
         check(bytes && ran == expected && restored && after == 7654322,
               "code assembled for the program's instruction set runs in it, and its own code comes back");
     }
+#if defined(__arm__)
+    {
+        // A code cave: memory allocated in the program (the system calls
+        // borrow one of its SVC instructions) holds ARM code, the writer
+        // jumps there and returns from it, and everything is undone.
+        auto cave = process.allocate(4096, MemProt::ReadWrite);
+        if (!cave) std::printf("ISA_VM_CAVE allocate error: %s\n", cave.error().message().c_str());
+        Assembler armCode(AsmArch::ARM32);
+        auto caveCode = cave ? armCode.assemble("movw r0, #0x4321\nmovt r0, #0x65\nbx lr", *cave) :
+            std::expected<std::vector<uint8_t>, std::string>(std::unexpected(std::string("no cave")));
+        auto protectedCave = cave && caveCode && process.write(*cave, caveCode->data(), caveCode->size()) ?
+            process.protect(*cave, 4096, MemProt::ReadExec) : Result<void>(std::unexpected(std::make_error_code(std::errc::io_error)));
+        char hookText[96];
+        std::snprintf(hookText, sizeof(hookText), "movw r12, #%#lx\nmovt r12, #%#lx\nbx r12",
+                      (unsigned long)(cave ? *cave & 0xffff : 0), (unsigned long)(cave ? *cave >> 16 : 0));
+        Assembler writerCode((writer & 1) ? AsmArch::ARMThumb : AsmArch::ARM32);
+        auto hook = writerCode.assemble(hookText, codeAddress);
+        std::vector<uint8_t> original(hook ? hook->size() : 0);
+        bool hooked = protectedCave && hook && process.read(codeAddress, original.data(), original.size()) &&
+                      process.write(codeAddress, hook->data(), hook->size());
+        long ran = hooked ? fixture.command('b') : -1;
+        bool unhooked = hooked && process.write(codeAddress, original.data(), original.size());
+        auto freed = cave ? process.free(*cave, 4096) : Result<void>(std::unexpected(std::make_error_code(std::errc::io_error)));
+        long after = unhooked ? fixture.command('r') : -1;
+        if (!caveCode) std::printf("ISA_VM_CAVE assemble error: %s\n", caveCode.error().c_str());
+        if (cave && !protectedCave) std::printf("ISA_VM_CAVE protect error: %s\n", protectedCave.error().message().c_str());
+        if (!hook) std::printf("ISA_VM_CAVE hook error: %s\n", hook.error().c_str());
+        if (cave && !freed) std::printf("ISA_VM_CAVE free error: %s\n", freed.error().message().c_str());
+        std::printf("ISA_VM_CAVE at %#lx, the program returned %#lx\n", (unsigned long)(cave ? *cave : 0), (unsigned long)ran);
+        check(cave && ran == 0x654321 && unhooked && freed && after == 7654322,
+              "a code cave allocated in the program runs, and the program's code and memory come back");
+    }
+#endif
 #endif
     if (!native.isX86() && native.architecture != CpuArchitecture::Arm64) {
         // No allocation, native-call, watchpoint or debugger backend exists for
@@ -206,9 +239,11 @@ static int run() {
             std::printf("ISA_VM_REFUSAL %s: %s\n", what, reason.c_str());
             return reason.find("backend") != std::string::npos;
         };
+#if !defined(__arm__)
         auto allocated = process.allocate(4096, MemProt::ReadWrite);
         check(!allocated && explained(TargetFeature::Allocate, allocated.error(), "allocate"),
               "allocation is refused with an explicit reason");
+#endif
         auto thread = os::createRemoteThread(process, symbols, writer, true, 1000);
         if (!thread) std::printf("ISA_VM_REFUSAL remote thread: %s\n", thread.error().c_str());
         check(!thread && thread.error().find("backend") != std::string::npos,

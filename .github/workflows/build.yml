@@ -443,7 +443,7 @@ jobs:
           cmake --build build-fuzz --target fuzzers -j"$(nproc)"
 
       - name: Fuzz every harness
-        timeout-minutes: 45   # a minute for each of the 30-odd harnesses
+        timeout-minutes: 75   # a minute for each of the 50 harnesses, with their start
         run: tools/fuzz.sh build-fuzz 60
 
       - name: Save crashing inputs

@@ -52,7 +52,11 @@ std::vector<TargetCapability> targetCapabilities(const TargetDescription& d) {
         d.host.isX86() && (d.host.abi == TargetAbi::LinuxI386 || d.host.abi == TargetAbi::LinuxX86_64 || d.host.abi == TargetAbi::LinuxX32);
     bool nativeArmMemory=local && nativeTargetMachine().architecture==CpuArchitecture::Arm64 &&
         d.host.architecture==CpuArchitecture::Arm64 && d.host.abi==TargetAbi::LinuxAarch64;
-    bool nativeMemory = nativeX86 || nativeArmMemory;
+    // An ARM32 kernel: system calls borrow an SVC instruction of the program.
+    bool nativeArm32Memory=local && nativeTargetMachine().architecture==CpuArchitecture::Arm32 &&
+        d.host.architecture==CpuArchitecture::Arm32 && d.host.abi==TargetAbi::LinuxArmEabi &&
+        d.host.byteOrder==ByteOrder::Little && d.host.instructionByteOrder==ByteOrder::Little;
+    bool nativeMemory = nativeX86 || nativeArmMemory || nativeArm32Memory;
     bool nativeX86Debug = local && nativeTargetMachine().architecture == CpuArchitecture::X86_64 && d.host.isX86() &&
         (d.host.abi == TargetAbi::LinuxI386 || d.host.abi == TargetAbi::LinuxX86_64 || d.host.abi == TargetAbi::LinuxX32);
     bool ownedTracer = d.tracerPid == getpid() || (local && d.tracerPid > 0 &&
@@ -90,6 +94,8 @@ std::vector<TargetCapability> targetCapabilities(const TargetDescription& d) {
                  (d.program.architecture == CpuArchitecture::RiscV32 || d.program.architecture == CpuArchitecture::RiscV64))
             add(f, S::Unsupported, "The server has no RISC-V syscall backend yet");
         else if (d.transport == TargetTransport::CEServer) add(f, S::Available, "Executed by the remote server");
+        else if (nativeArm32Memory) add(f,S::Partial,
+            "Linux syscall backend at an SVC instruction of the program; refused under a seccomp filter");
         else if (nativeArmMemory) add(f,S::Partial,
             "Linux syscall backend with vector-state recovery; live scalable vectors require an unfiltered kernel main stack without active GCS");
         else add(f, nativeMemory ? S::Available : S::Unsupported, nativeMemory ? "Linux syscall backend with retained recovery" : "Target syscall ABI has no backend yet");

@@ -1231,7 +1231,20 @@ static bool mainWindowRuntimeChecks(pid_t first, pid_t second) {
                     if (auto* popup = main.findChild<QWidget*>("tablePickerPopup")) popup->close();
                 }
                 if (!listed) std::printf("automation: imported table missing from Your tables\n");
-                const bool matched = main.tableForGameForTest("exe-wolfgame", "wolfgame") == imported;
+                const bool matchedByText = main.tableForGameForTest("exe-wolfgame", "wolfgame") == imported;
+                // A table whose text names no process but whose file has the
+                // game's name (ARISTOS.CT for ARISTOS.exe) is that game's.
+                const QString byName = MainWindow::tablesFolder() + "/Wolfnamed (Proton).CT";
+                {
+                    QFile f(byName);
+                    if (f.open(QIODevice::WriteOnly))
+                        f.write("<?xml version=\"1.0\"?>\n<CheatTable><CheatEntries/></CheatTable>\n");
+                }
+                const bool matchedByName = main.tableForGameForTest("exe-wolfnamed.exe", "WolfNamed.exe") == byName &&
+                                           main.tableForGameForTest("exe-wolfname.exe", "wolfname.exe") != byName;
+                QFile::remove(byName);
+                if (!matchedByName) std::printf("automation: a table named like the game was not chosen for it\n");
+                const bool matched = matchedByText && matchedByName;
                 main.setTableTrusted(imported, true);
                 const bool trusted = main.tableTrusted(imported);
                 main.setStartAtLogin(true);

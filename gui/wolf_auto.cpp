@@ -224,11 +224,18 @@ QString MainWindow::tableForGameByName(const QString& key, const QString& proces
     return {};
 }
 
-// Whether the table's text names the process ("bb-probe.exe", "Sam2.exe").
+// Whether the table's text names the process ("bb-probe.exe", "Sam2.exe"),
+// or the table's file has the game's name ("ARISTOS.CT" for ARISTOS.exe,
+// "Sam2 (Proton).CT" for Sam2.exe).
 bool MainWindow::tableMentionsProcess(const QString& path, const QString& processName) const {
     if (processName.isEmpty()) return false;
     QString base = processName.toLower();
     if (base.endsWith(".exe")) base.chop(4);
+    if (base.size() >= 3) {
+        QString file = QFileInfo(path).completeBaseName().toLower();
+        if (const qsizetype paren = file.indexOf(" ("); paren > 0) file.truncate(paren);
+        if (file.trimmed() == base) return true;
+    }
     const QByteArray needle = base.toUtf8(), text = tableText(path);
     return text.contains(needle + ".exe") || text.contains("\"" + needle + "\"") || text.contains("'" + needle + "'") ||
            text.contains("/" + needle) || text.contains("(" + needle) || text.contains("<processname>" + needle);

@@ -305,8 +305,8 @@
      "evidence": "isa_vm_gate armhf guest (static cecore driver as /init, Ubuntu 6.8 armhf kernel on QEMU virt, Thumb-2 program; local CI and CI): Capstone decodes the writer (EABI interworking bit), and Keystone (cross-built static, ARM target) assembles Thumb movw/movt/bx at the writer's address; the bytes are written into the running program's code, the program runs them and returns 0x561234, and its own code is restored"
     },
     "C6": {
-     "state": "B",
-     "evidence": "arm32_register_gate ARM32_MEM: product mmap2/protect/unmap ARM+Thumb; no code cave"
+     "state": "V",
+     "evidence": "isa_vm_gate armhf in a real 32-bit ARM guest (Ubuntu 6.8 kernel, QEMU) on 2026-12-20: process.allocate maps a page through an SVC instruction of the static Thumb-2 program, ARM code written there is made executable and runs from a hook in the program's writer (returns 0x654321), the hook and the page are undone and the program keeps running; arm32_register_gate keeps the private-scratch mmap2/protect/unmap checks"
     },
     "C7": {
      "state": "X",

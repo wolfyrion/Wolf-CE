@@ -3,6 +3,16 @@
 What changed in each release of Wolf CE, newest first. Releases before
 1.2.0 were made under the name cheat-engine-linux.
 
+## v2.2.25: Memory on 32-bit ARM Linux (2026-12-20)
+
+- 32-bit ARM Linux (armhf): Wolf CE can now allocate, protect and free
+  memory in a program, so code caves and Auto Assembler `alloc` work
+  there. The system call runs at an SVC instruction the program already
+  has. A program under a seccomp filter is refused.
+- A table file named like the game (also with a note such as "(Proton)"
+  after the name) now loads when the game is attached, even when the
+  table's text never names the game's program.
+
 ## v2.2.24: Godot 4.8 script variables (2026-12-17)
 
 - Godot 4.8 games: script variables are read again (4.8 keeps them in a
